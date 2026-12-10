@@ -124,7 +124,7 @@ class CbtExamViewModel(
             test = test,
             phase = phase,
             waitingCountdownSec = waitingSec,
-            instructionsAccepted = false,
+            instructionsAccepted = true,
             isRunnerActive = false,
             questions = displayQuestions,
             sections = sections,
@@ -267,7 +267,16 @@ class CbtExamViewModel(
         }
         val nextVisits = cur.visitStates.toMutableMap().apply { put(q.id, reviewState) }
         _state.update { it.copy(visitStates = nextVisits) }
-        goToQuestion((cur.currentQuestionIndex + 1).coerceAtMost(cur.questions.lastIndex))
+        if (cur.currentQuestionIndex < cur.questions.lastIndex) {
+            goToQuestion(cur.currentQuestionIndex + 1)
+        }
+    }
+
+    fun previousQuestion() {
+        val cur = _state.value
+        if (cur.currentQuestionIndex > 0) {
+            goToQuestion(cur.currentQuestionIndex - 1)
+        }
     }
 
     fun saveAndNext() {

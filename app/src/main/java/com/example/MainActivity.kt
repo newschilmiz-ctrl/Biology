@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -30,17 +30,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Assignment
+import androidx.compose.material.icons.automirrored.outlined.Assignment
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.Assignment
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Quiz
-import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Quiz
@@ -52,9 +52,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -76,13 +73,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.example.data.model.StudyMaterial
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.i18n.ProvideBilingualStrings
@@ -93,6 +93,8 @@ import com.example.ui.screens.ExamsAndResultsScreen
 import com.example.ui.screens.ExpandableNoticeCard
 import com.example.ui.screens.HomeDashboardScreen
 import com.example.ui.screens.HomeworkAndDoubtsScreen
+import com.example.ui.screens.InAppPdfViewerScreen
+import com.example.ui.screens.PdfViewerTarget
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ProfileSubSection
 import com.example.ui.screens.SetPasswordBottomSheet
@@ -100,6 +102,7 @@ import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.StudyHubScreen
 import com.example.ui.theme.LocalYouNexColors
 import com.example.ui.theme.YouNexStudentTheme
+import com.example.util.QrAndPdfUtils
 import com.example.viewmodel.AuthGateState
 import com.example.viewmodel.CbtExamViewModel
 import com.example.viewmodel.StudentPortalViewModel
@@ -110,8 +113,8 @@ private enum class MainTab(
     val unselectedIcon: ImageVector
 ) {
     HOME("home", Icons.Rounded.Home, Icons.Outlined.Home),
-    STUDY("study", Icons.Rounded.MenuBook, Icons.Outlined.MenuBook),
-    WORK("work", Icons.Rounded.Assignment, Icons.Outlined.Assignment),
+    STUDY("study", Icons.AutoMirrored.Rounded.MenuBook, Icons.AutoMirrored.Outlined.MenuBook),
+    WORK("work", Icons.AutoMirrored.Rounded.Assignment, Icons.AutoMirrored.Outlined.Assignment),
     EXAMS("exams", Icons.Rounded.Quiz, Icons.Outlined.Quiz),
     PROFILE("profile", Icons.Rounded.Person, Icons.Outlined.Person)
 }
@@ -140,6 +143,8 @@ class MainActivity : ComponentActivity() {
             val uploadProgress by portalVm.uploadProgress.collectAsStateWithLifecycle()
             val isRefreshing by portalVm.isRefreshing.collectAsStateWithLifecycle()
 
+            var activePdfTarget by remember { mutableStateOf<PdfViewerTarget?>(null) }
+
             DisposableEffect(session.darkTheme) {
                 enableEdgeToEdge(
                     statusBarStyle = if (session.darkTheme) {
@@ -158,6 +163,25 @@ class MainActivity : ComponentActivity() {
 
             YouNexStudentTheme(darkTheme = session.darkTheme) {
                 ProvideBilingualStrings(lang = session.lang) {
+                    val context = LocalContext.current
+                    val strings = LocalStrings.current
+
+                    fun triggerNoteDownload(title: String, url: String) {
+                        QrAndPdfUtils.downloadNoteToDevice(context, title, url).fold(
+                            onSuccess = {
+                                portalVm.showMessage(
+                                    if (strings.isHindi) "नोट्स डाउनलोड शुरू हो गया (Downloads फ़ोल्डर में सहेजा जाएगा)।"
+                                    else "Downloading note to Downloads folder..."
+                                )
+                            },
+                            onFailure = { err ->
+                                portalVm.showMessage(
+                                    err.message ?: if (strings.isHindi) "डाउनलोड विफल हुआ।" else "Download failed."
+                                )
+                            }
+                        )
+                    }
+
                     when (authGate) {
                         AuthGateState.CHECKING -> SplashScreen()
 
@@ -179,50 +203,67 @@ class MainActivity : ComponentActivity() {
                         )
 
                         AuthGateState.AUTHENTICATED -> {
-                            if (cbtState.test != null) {
-                                CbtExamRunnerScreen(
-                                    state = cbtState,
-                                    onAcceptInstructions = cbtVm::setInstructionsAccepted,
-                                    onStartRunner = cbtVm::startCbtRunner,
-                                    onSelectOption = cbtVm::selectOption,
-                                    onClearResponse = cbtVm::clearCurrentResponse,
-                                    onMarkForReviewNext = cbtVm::markForReviewAndNext,
-                                    onSaveAndNext = cbtVm::saveAndNext,
-                                    onJumpToQuestion = cbtVm::goToQuestion,
-                                    onSelectSection = cbtVm::selectSection,
-                                    onRecordTabSwitch = cbtVm::recordTabSwitch,
-                                    onSubmitExam = { cbtVm.submitExam(autoSubmitted = false) },
-                                    onExit = cbtVm::closeExam
-                                )
-                            } else {
-                                MainStudentScaffold(
-                                    snapshot = portalState,
-                                    isDarkTheme = session.darkTheme,
-                                    isRefreshing = isRefreshing,
-                                    uploadProgress = uploadProgress,
-                                    snackbarMessage = snackbarMsg,
-                                    showSetPasswordSheet = authUi.showSetPasswordSheet,
-                                    passwordSaving = authUi.passwordSaving,
-                                    onConsumeSnackbar = portalVm::consumeSnackbar,
-                                    onRefresh = portalVm::refreshPortalData,
-                                    onToggleLanguage = portalVm::toggleLanguage,
-                                    onToggleDarkTheme = portalVm::toggleDarkTheme,
-                                    onToggleBookmark = portalVm::toggleBookmark,
-                                    onToggleChapterRevised = portalVm::toggleChapterRevised,
-                                    onAddStudyGoal = portalVm::addStudyGoal,
-                                    onToggleStudyGoal = portalVm::toggleStudyGoal,
-                                    onDeleteStudyGoal = portalVm::deleteStudyGoal,
-                                    onSubmitHomework = portalVm::submitHomework,
-                                    onAskDoubt = portalVm::askDoubt,
-                                    onReopenDoubt = portalVm::reopenDoubt,
-                                    onOpenExam = { test -> cbtVm.openExam(test, session.studentId) },
-                                    onRequestAttendanceCorrection = portalVm::requestAttendanceCorrection,
-                                    onOpenSetPassword = portalVm::openSetPasswordSheet,
-                                    onDismissSetPassword = portalVm::dismissSetPasswordSheet,
-                                    onSaveNewPassword = portalVm::saveNewPassword,
-                                    onLogout = portalVm::logout,
-                                    onShowMessage = portalVm::showMessage
-                                )
+                            val pdf = activePdfTarget
+                            when {
+                                cbtState.test != null -> {
+                                    CbtExamRunnerScreen(
+                                        state = cbtState,
+                                        onAcceptInstructions = cbtVm::setInstructionsAccepted,
+                                        onStartRunner = cbtVm::startCbtRunner,
+                                        onSelectOption = cbtVm::selectOption,
+                                        onClearResponse = cbtVm::clearCurrentResponse,
+                                        onPreviousQuestion = cbtVm::previousQuestion,
+                                        onMarkForReviewNext = cbtVm::markForReviewAndNext,
+                                        onSaveAndNext = cbtVm::saveAndNext,
+                                        onJumpToQuestion = cbtVm::goToQuestion,
+                                        onSelectSection = cbtVm::selectSection,
+                                        onToggleLanguage = portalVm::toggleLanguage,
+                                        onRecordTabSwitch = cbtVm::recordTabSwitch,
+                                        onSubmitExam = { cbtVm.submitExam(autoSubmitted = false) },
+                                        onExit = cbtVm::closeExam
+                                    )
+                                }
+
+                                pdf != null -> {
+                                    InAppPdfViewerScreen(
+                                        target = pdf,
+                                        onDownloadClick = { triggerNoteDownload(pdf.title, pdf.url) },
+                                        onClose = { activePdfTarget = null }
+                                    )
+                                }
+
+                                else -> {
+                                    MainStudentScaffold(
+                                        snapshot = portalState,
+                                        isDarkTheme = session.darkTheme,
+                                        isRefreshing = isRefreshing,
+                                        uploadProgress = uploadProgress,
+                                        snackbarMessage = snackbarMsg,
+                                        showSetPasswordSheet = authUi.showSetPasswordSheet,
+                                        passwordSaving = authUi.passwordSaving,
+                                        onConsumeSnackbar = portalVm::consumeSnackbar,
+                                        onRefresh = portalVm::refreshPortalData,
+                                        onToggleLanguage = portalVm::toggleLanguage,
+                                        onToggleDarkTheme = portalVm::toggleDarkTheme,
+                                        onOpenPdfInApp = { target -> activePdfTarget = target },
+                                        onDownloadNote = { mat -> triggerNoteDownload(mat.title, mat.fileUrl) },
+                                        onToggleBookmark = portalVm::toggleBookmark,
+                                        onToggleChapterRevised = portalVm::toggleChapterRevised,
+                                        onAddStudyGoal = portalVm::addStudyGoal,
+                                        onToggleStudyGoal = portalVm::toggleStudyGoal,
+                                        onDeleteStudyGoal = portalVm::deleteStudyGoal,
+                                        onSubmitHomework = portalVm::submitHomework,
+                                        onAskDoubt = portalVm::askDoubt,
+                                        onReopenDoubt = portalVm::reopenDoubt,
+                                        onOpenExam = { test -> cbtVm.openExam(test, session.studentId) },
+                                        onRequestAttendanceCorrection = portalVm::requestAttendanceCorrection,
+                                        onOpenSetPassword = portalVm::openSetPasswordSheet,
+                                        onDismissSetPassword = portalVm::dismissSetPasswordSheet,
+                                        onSaveNewPassword = portalVm::saveNewPassword,
+                                        onLogout = portalVm::logout,
+                                        onShowMessage = portalVm::showMessage
+                                    )
+                                }
                             }
                         }
                     }
@@ -246,6 +287,8 @@ private fun MainStudentScaffold(
     onRefresh: () -> Unit,
     onToggleLanguage: () -> Unit,
     onToggleDarkTheme: () -> Unit,
+    onOpenPdfInApp: (PdfViewerTarget) -> Unit,
+    onDownloadNote: (StudyMaterial) -> Unit,
     onToggleBookmark: (String, Boolean) -> Unit,
     onToggleChapterRevised: (String, Boolean) -> Unit,
     onAddStudyGoal: (String, String, String) -> Unit,
@@ -320,6 +363,7 @@ private fun MainStudentScaffold(
 
             Scaffold(
                 modifier = Modifier.weight(1f).fillMaxHeight(),
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
@@ -342,44 +386,14 @@ private fun MainStudentScaffold(
                 },
                 bottomBar = {
                     if (!useNavRail) {
-                        NavigationBar(
-                            containerColor = ext.cardSurface,
-                            tonalElevation = 0.dp,
-                            windowInsets = WindowInsets.navigationBars
-                        ) {
-                            MainTab.entries.forEach { tab ->
-                                val selected = currentTab == tab
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = {
-                                        currentTab = tab
-                                        if (tab == MainTab.PROFILE) profileSubSection = ProfileSubSection.MENU
-                                    },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tabLabel(tab)
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = tabLabel(tab),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
-                                        indicatorColor = ext.primarySoft,
-                                        unselectedIconColor = ext.textMuted,
-                                        unselectedTextColor = ext.textMuted
-                                    ),
-                                    modifier = Modifier.testTag("nav_tab_${tab.route}")
-                                )
+                        CompactStudentBottomBar(
+                            currentTab = currentTab,
+                            labelFor = ::tabLabel,
+                            onSelectTab = { tab ->
+                                currentTab = tab
+                                if (tab == MainTab.PROFILE) profileSubSection = ProfileSubSection.MENU
                             }
-                        }
+                        )
                     }
                 }
             ) { innerPadding ->
@@ -433,6 +447,8 @@ private fun MainStudentScaffold(
                             initialTab = studyInitialTab,
                             isRefreshing = isRefreshing,
                             onRefresh = onRefresh,
+                            onOpenPdfInApp = onOpenPdfInApp,
+                            onDownloadNote = onDownloadNote,
                             onToggleBookmark = onToggleBookmark,
                             onToggleChapterRevised = onToggleChapterRevised,
                             onAddStudyGoal = onAddStudyGoal,
@@ -451,6 +467,7 @@ private fun MainStudentScaffold(
                             uploadProgress = uploadProgress,
                             isRefreshing = isRefreshing,
                             onRefresh = onRefresh,
+                            onOpenPdfInApp = onOpenPdfInApp,
                             onSubmitHomework = onSubmitHomework,
                             onAskDoubt = onAskDoubt,
                             onReopenDoubt = onReopenDoubt,
@@ -488,32 +505,30 @@ private fun MainStudentScaffold(
         }
     }
 
-    // Quick QR ID Bottom Sheet (triggered from Home Hero Card)
     if (showQrIdSheet) {
         ModalBottomSheet(onDismissRequest = { showQrIdSheet = false }, containerColor = ext.cardSurface) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(s.digitalIdCard, style = MaterialTheme.typography.titleLarge, color = ext.textPrimary)
+                Text(s.digitalIdCard, style = MaterialTheme.typography.titleMedium, color = ext.textPrimary)
                 DigitalQrIdCard(snapshot = snapshot)
             }
         }
     }
 
-    // Notifications Bell Sheet
     if (showNoticesSheet) {
         ModalBottomSheet(onDismissRequest = { showNoticesSheet = false }, containerColor = ext.cardSurface) {
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                contentPadding = PaddingValues(bottom = 32.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 item {
-                    Text(s.notificationsTitle, style = MaterialTheme.typography.titleLarge, color = ext.textPrimary)
+                    Text(s.notificationsTitle, style = MaterialTheme.typography.titleMedium, color = ext.textPrimary)
                 }
                 if (snapshot.notifications.isEmpty()) {
                     item {
@@ -532,7 +547,6 @@ private fun MainStudentScaffold(
         }
     }
 
-    // Set / Change Password Bottom Sheet
     if (showSetPasswordSheet) {
         SetPasswordBottomSheet(
             isSaving = passwordSaving,
@@ -567,7 +581,7 @@ private fun StudentTopAppBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (logoUrl.startsWith("http")) {
@@ -575,13 +589,13 @@ private fun StudentTopAppBar(
                     model = logoUrl,
                     contentDescription = instituteName,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(34.dp).clip(RoundedCornerShape(10.dp))
+                    modifier = Modifier.size(28.dp).clip(RoundedCornerShape(8.dp))
                 )
             } else {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(ext.primarySoft),
                     contentAlignment = Alignment.Center
                 ) {
@@ -589,14 +603,14 @@ private fun StudentTopAppBar(
                         Icons.Rounded.School,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = instituteName,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 color = ext.textPrimary,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
@@ -604,7 +618,6 @@ private fun StudentTopAppBar(
                 modifier = Modifier.weight(1f)
             )
 
-            // Language Pill (हिं/EN)
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = ext.primarySoft,
@@ -618,25 +631,25 @@ private fun StudentTopAppBar(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
 
             IconButton(
                 onClick = onToggleDarkTheme,
-                modifier = Modifier.testTag("top_bar_theme_toggle")
+                modifier = Modifier.size(36.dp).testTag("top_bar_theme_toggle")
             ) {
                 Icon(
                     imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                     contentDescription = "Toggle Dark Theme",
                     tint = ext.textPrimary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
 
             IconButton(
                 onClick = onOpenNotices,
-                modifier = Modifier.testTag("top_bar_notices_button")
+                modifier = Modifier.size(36.dp).testTag("top_bar_notices_button")
             ) {
                 BadgedBox(
                     badge = {
@@ -651,7 +664,7 @@ private fun StudentTopAppBar(
                         Icons.Rounded.Notifications,
                         contentDescription = "Notices",
                         tint = ext.textPrimary,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -659,7 +672,7 @@ private fun StudentTopAppBar(
             Spacer(Modifier.width(4.dp))
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(28.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary)
                     .clickable(onClick = onOpenProfile)
@@ -676,9 +689,71 @@ private fun StudentTopAppBar(
                 } else {
                     Text(
                         text = studentInitial,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
                         color = Color.White,
                         fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactStudentBottomBar(
+    currentTab: MainTab,
+    labelFor: (MainTab) -> String,
+    onSelectTab: (MainTab) -> Unit
+) {
+    val ext = LocalYouNexColors.current
+
+    Surface(
+        color = ext.cardSurface,
+        border = BorderStroke(0.5.dp, ext.cardBorder),
+        shadowElevation = if (ext.isDark) 0.dp else 4.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 4.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.SpaceAround,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MainTab.entries.forEach { tab ->
+                val selected = currentTab == tab
+                val label = labelFor(tab)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onSelectTab(tab) }
+                        .padding(vertical = 3.dp)
+                        .testTag("nav_tab_${tab.route}"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (selected) ext.primarySoft else Color.Transparent)
+                            .padding(horizontal = 14.dp, vertical = 3.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                            contentDescription = label,
+                            tint = if (selected) MaterialTheme.colorScheme.primary else ext.textMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                        color = if (selected) MaterialTheme.colorScheme.primary else ext.textMuted,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

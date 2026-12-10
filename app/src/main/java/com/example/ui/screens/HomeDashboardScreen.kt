@@ -20,8 +20,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Assignment
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Description
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Quiz
@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.model.NoticeItem
 import com.example.data.model.StudentPortalSnapshot
@@ -139,20 +140,20 @@ fun HomeDashboardScreen(
         val quickActions = listOf(
             QuickActionTile("notes", s.qaNotes, Icons.Rounded.Description, RoyalBlue, Color(0xFFEFF6FF), onOpenStudyNotes),
             QuickActionTile("exams", s.qaExams, Icons.Rounded.Quiz, AcademicViolet, Color(0xFFF5F3FF), onOpenExams),
-            QuickActionTile("hw", s.qaHomework, Icons.Rounded.Assignment, AmberWarning, Color(0xFFFFFBEB), onOpenHomework),
+            QuickActionTile("hw", s.qaHomework, Icons.AutoMirrored.Rounded.Assignment, AmberWarning, Color(0xFFFFFBEB), onOpenHomework),
             QuickActionTile("doubt", s.qaDoubt, Icons.Rounded.Forum, EmeraldSuccess, Color(0xFFECFDF5), onOpenDoubts),
             QuickActionTile("syllabus", s.qaSyllabus, Icons.Rounded.Checklist, Color(0xFF0284C7), Color(0xFFF0F9FF), onOpenSyllabus),
             QuickActionTile("results", s.qaResults, Icons.Rounded.EmojiEvents, Color(0xFFDB2777), Color(0xFFFDF2F8), onOpenResults),
-            QuickActionTile("att", s.qaAttendance, Icons.Rounded.FactCheck, Color(0xFF0D9488), Color(0xFFF0FDFA), onOpenAttendance),
+            QuickActionTile("att", s.qaAttendance, Icons.AutoMirrored.Rounded.FactCheck, Color(0xFF0D9488), Color(0xFFF0FDFA), onOpenAttendance),
             QuickActionTile("fees", s.qaFees, Icons.Rounded.AccountBalanceWallet, CrimsonDanger, Color(0xFFFEF2F2), onOpenFees)
         )
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // 1. Gradient Institute Hero Card
+            // 1. Compact Gradient Institute Hero Card
             item {
                 InstituteHeroCard(
                     snapshot = snapshot,
@@ -165,35 +166,35 @@ fun HomeDashboardScreen(
                 )
             }
 
-            // Optional Due Fee Alert Ribbon if Fee-Locked
+            // Optional Due Fee Alert Ribbon
             if (snapshot.isFeeLocked) {
                 item {
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(10.dp),
                         color = ext.dangerSoft,
                         border = BorderStroke(1.dp, ext.danger.copy(alpha = 0.3f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .clickable(onClick = onOpenFees)
                             .testTag("home_fee_lock_banner")
                     ) {
                         Row(
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = ext.danger)
-                            Spacer(Modifier.width(10.dp))
+                            Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = ext.danger, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = s.feeLockedTitle,
-                                    style = MaterialTheme.typography.titleSmall,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = ext.danger,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = if (s.isHindi) "बकाया ₹${snapshot.dueFee.toInt()} — फीस खाता देखें" else "Pending ₹${snapshot.dueFee.toInt()} — Tap to view Fee Ledger",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = ext.danger
                                 )
                             }
@@ -202,43 +203,46 @@ fun HomeDashboardScreen(
                 }
             }
 
-            // 2. 8 Quick-Action Grid (4x2)
+            // 2. Compact 4x2 Quick-Action Grid
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = s.quickActionsTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = ext.textPrimary
-                    )
-                    quickActions.chunked(4).forEach { rowItems ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            rowItems.forEach { tile ->
-                                QuickActionItem(
-                                    tile = tile,
-                                    modifier = Modifier.weight(1f)
-                                )
+                YouNexCard(modifier = Modifier.fillMaxWidth(), contentPadding = 10.dp) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = s.quickActionsTitle,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ext.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        quickActions.chunked(4).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                rowItems.forEach { tile ->
+                                    QuickActionItem(
+                                        tile = tile,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // 3. 2-Column KPI Cards Grid
+            // 3. Compact 2-Column KPI Cards Grid
             item {
                 val lowAttendance = snapshot.attendance.isNotEmpty() && snapshot.attendancePercent < 75
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         KpiMetricCard(
                             title = s.kpiAttendance,
                             value = "${snapshot.attendancePercent}%",
                             subtitle = if (lowAttendance) {
-                                if (s.isHindi) "75% से कम!" else "Below 75% Alert"
+                                if (s.isHindi) "75% से कम!" else "Below 75%"
                             } else {
                                 "${snapshot.attendance.size} " + if (s.isHindi) "दिन" else "days"
                             },
@@ -254,19 +258,19 @@ fun HomeDashboardScreen(
                             subtitle = if (s.isHindi) "कुल ${snapshot.homework.size}" else "of ${snapshot.homework.size} tasks",
                             accentColor = if (snapshot.pendingHomeworkCount > 0) ext.warning else ext.success,
                             softBg = if (snapshot.pendingHomeworkCount > 0) ext.warningSoft else ext.successSoft,
-                            icon = Icons.Rounded.Assignment,
+                            icon = Icons.AutoMirrored.Rounded.Assignment,
                             onClick = onOpenHomework,
                             modifier = Modifier.weight(1f).testTag("kpi_homework_card")
                         )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         KpiMetricCard(
                             title = s.kpiUpcomingExams,
                             value = "$upcomingTestsCount",
-                            subtitle = if (s.isHindi) "CBT टेस्ट" else "CBT tests open",
+                            subtitle = if (s.isHindi) "CBT टेस्ट" else "CBT open",
                             accentColor = ext.secondaryAccent,
                             softBg = ext.secondarySoft,
                             icon = Icons.Rounded.Quiz,
@@ -287,9 +291,9 @@ fun HomeDashboardScreen(
                 }
             }
 
-            // 4. Today's Classes Card
+            // 4. Compact Today's Classes Card
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -297,7 +301,7 @@ fun HomeDashboardScreen(
                     ) {
                         Text(
                             text = s.todaysClasses,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleSmall,
                             color = ext.textPrimary
                         )
                         StatusPill(
@@ -314,18 +318,18 @@ fun HomeDashboardScreen(
                             subtitle = s.noClassesToday
                         )
                     } else {
-                        YouNexCard(modifier = Modifier.fillMaxWidth()) {
+                        YouNexCard(modifier = Modifier.fillMaxWidth(), contentPadding = 10.dp) {
                             todaysClasses.forEachIndexed { idx, slot ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(vertical = 8.dp),
+                                        .padding(vertical = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(42.dp)
-                                            .clip(RoundedCornerShape(12.dp))
+                                            .size(32.dp)
+                                            .clip(RoundedCornerShape(8.dp))
                                             .background(ext.primarySoft),
                                         contentAlignment = Alignment.Center
                                     ) {
@@ -333,22 +337,25 @@ fun HomeDashboardScreen(
                                             Icons.Rounded.Schedule,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(20.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     }
-                                    Spacer(Modifier.width(12.dp))
+                                    Spacer(Modifier.width(9.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = slot.subject.ifBlank { "Class" },
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = ext.textPrimary
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = ext.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         val meta = listOf(slot.time, slot.faculty, slot.room)
                                             .filter { it.isNotBlank() }
                                             .joinToString(" • ")
                                         Text(
                                             text = meta,
-                                            style = MaterialTheme.typography.bodySmall,
+                                            style = MaterialTheme.typography.labelSmall,
                                             color = ext.textMuted,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -374,12 +381,12 @@ fun HomeDashboardScreen(
                 }
             }
 
-            // 5. Latest Notices Feed (Expandable)
+            // 5. Compact Latest Notices Feed
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = s.latestNotices,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         color = ext.textPrimary
                     )
                     if (snapshot.notifications.isEmpty()) {
@@ -395,6 +402,7 @@ fun HomeDashboardScreen(
                     }
                 }
             }
+            item { Spacer(Modifier.height(6.dp)) }
         }
     }
 }
@@ -412,15 +420,15 @@ private fun InstituteHeroCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(
                 Brush.linearGradient(
                     colors = listOf(HeroNavyStart, HeroBlueEnd)
                 )
             )
-            .padding(20.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -436,45 +444,45 @@ private fun InstituteHeroCard(
                             contentDescription = inst.name,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(26.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.2f))
                         )
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(8.dp))
                     }
                     Text(
                         text = inst.name.ifBlank { "You Nex Coaching" },
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
                         color = Color.White.copy(alpha = 0.9f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                // Glass QR ID Button
+                // Compact Glass QR ID Button
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(9.dp),
                     color = Color.White.copy(alpha = 0.18f),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.32f)),
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(9.dp))
                         .clickable(onClick = onQrClick)
                         .testTag("home_qr_id_button")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             Icons.Rounded.QrCode2,
                             contentDescription = qrLabel,
                             tint = Color.White,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(15.dp)
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text(
                             text = qrLabel,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
                             fontWeight = FontWeight.Bold
                         )
@@ -484,24 +492,20 @@ private fun InstituteHeroCard(
 
             Text(
                 text = "$welcomePrefix, ${me.name.ifBlank { "Student" }}",
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.titleMedium,
                 color = Color.White,
-                fontWeight = FontWeight.ExtraBold
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (me.displayRoll.isNotBlank()) {
-                    HeroChip(text = "Roll: ${me.displayRoll}")
-                }
-                if (me.course.isNotBlank()) {
-                    HeroChip(text = me.course)
-                }
-                if (me.batch.isNotBlank()) {
-                    HeroChip(text = me.batch)
-                }
+                if (me.displayRoll.isNotBlank()) HeroChip(text = "Roll: ${me.displayRoll}")
+                if (me.course.isNotBlank()) HeroChip(text = me.course)
+                if (me.batch.isNotBlank()) HeroChip(text = me.batch)
             }
         }
     }
@@ -510,7 +514,7 @@ private fun InstituteHeroCard(
 @Composable
 private fun HeroChip(text: String) {
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(6.dp),
         color = Color.White.copy(alpha = 0.16f)
     ) {
         Text(
@@ -519,7 +523,7 @@ private fun HeroChip(text: String) {
             color = Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
         )
     }
 }
@@ -533,37 +537,37 @@ private fun QuickActionItem(
     val haptic = LocalHapticFeedback.current
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 tile.onClick()
             }
-            .padding(vertical = 6.dp)
+            .padding(vertical = 4.dp)
             .testTag("quick_action_${tile.id}"),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Surface(
-            modifier = Modifier.size(52.dp),
-            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.size(40.dp),
+            shape = RoundedCornerShape(11.dp),
             color = if (ext.isDark) tile.tint.copy(alpha = 0.18f) else tile.bg,
-            border = BorderStroke(1.dp, if (ext.isDark) tile.tint.copy(alpha = 0.35f) else Color.Transparent)
+            border = BorderStroke(1.dp, if (ext.isDark) tile.tint.copy(alpha = 0.3f) else Color.Transparent)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = tile.icon,
                     contentDescription = tile.label,
                     tint = tile.tint,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
             text = tile.label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
             color = ext.textPrimary,
             textAlign = TextAlign.Center,
-            maxLines = 2,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }
@@ -584,7 +588,7 @@ private fun KpiMetricCard(
     YouNexCard(
         modifier = modifier,
         onClick = onClick,
-        contentPadding = 14.dp
+        contentPadding = 10.dp
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -593,7 +597,7 @@ private fun KpiMetricCard(
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 color = ext.textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -601,29 +605,31 @@ private fun KpiMetricCard(
             )
             Box(
                 modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(9.dp))
+                    .size(24.dp)
+                    .clip(RoundedCornerShape(7.dp))
                     .background(softBg),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(16.dp))
+                Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(14.dp))
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.headlineMedium,
-            color = accentColor,
-            fontWeight = FontWeight.ExtraBold
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            color = ext.textMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Spacer(Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleLarge,
+                color = accentColor,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(bottom = 2.dp)
+            )
+        }
     }
 }
 
@@ -638,7 +644,7 @@ fun ExpandableNoticeCard(
     YouNexCard(
         modifier = modifier.fillMaxWidth(),
         onClick = { expanded = !expanded },
-        contentPadding = 14.dp
+        contentPadding = 10.dp
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -646,8 +652,8 @@ fun ExpandableNoticeCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(8.dp))
                     .background(if (notice.urgent) ext.dangerSoft else ext.primarySoft),
                 contentAlignment = Alignment.Center
             ) {
@@ -655,18 +661,19 @@ fun ExpandableNoticeCard(
                     imageVector = Icons.Rounded.Campaign,
                     contentDescription = null,
                     tint = if (notice.urgent) ext.danger else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(17.dp)
                 )
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(9.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Text(
                         text = notice.title,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
                         color = ext.textPrimary,
                         maxLines = if (expanded) 3 else 1,
                         overflow = TextOverflow.Ellipsis,
@@ -679,7 +686,7 @@ fun ExpandableNoticeCard(
                 if (notice.date.isNotBlank() || notice.category.isNotBlank()) {
                     Text(
                         text = listOf(notice.category, notice.date).filter { it.isNotBlank() }.joinToString(" • "),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = ext.textMuted
                     )
                 }
@@ -687,15 +694,16 @@ fun ExpandableNoticeCard(
             Icon(
                 imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                 contentDescription = if (expanded) "Collapse" else "Expand",
-                tint = ext.textMuted
+                tint = ext.textMuted,
+                modifier = Modifier.size(20.dp)
             )
         }
         AnimatedVisibility(visible = expanded && notice.message.isNotBlank()) {
             Text(
                 text = notice.message,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = ext.textPrimary,
-                modifier = Modifier.padding(top = 10.dp)
+                modifier = Modifier.padding(top = 6.dp)
             )
         }
     }

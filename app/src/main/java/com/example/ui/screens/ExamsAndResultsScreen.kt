@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,11 +19,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Quiz
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,6 +50,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.model.ExamAttempt
 import com.example.data.model.ExamPhase
@@ -63,6 +65,7 @@ import com.example.ui.components.YouNexCard
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.LocalYouNexColors
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -84,6 +87,15 @@ fun ExamsAndResultsScreen(
     var selectedTab by remember { mutableIntStateOf(initialTab) }
     LaunchedEffect(initialTab) { selectedTab = initialTab }
 
+    // Live 1-second clock so Upcoming tests automatically flip to LIVE in real time
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+
     var reviewPair by remember { mutableStateOf<Pair<McqTest, ExamAttempt>?>(null) }
 
     PullToRefreshBox(
@@ -92,36 +104,44 @@ fun ExamsAndResultsScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Row(
+            // Compact Segmented Bar
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                shape = RoundedCornerShape(10.dp),
+                color = ext.cardSurface,
+                border = BorderStroke(1.dp, ext.cardBorder)
             ) {
-                ExamSegmentPill(
-                    label = "${s.tabOnlineTests} (${snapshot.mcqTests.size})",
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    modifier = Modifier.weight(1f).testTag("exams_tab_tests")
-                )
-                ExamSegmentPill(
-                    label = s.tabResults,
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    modifier = Modifier.weight(1f).testTag("exams_tab_results")
-                )
+                Row(
+                    modifier = Modifier.padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    ExamSegmentPill(
+                        label = "${s.tabOnlineTests} (${snapshot.mcqTests.size})",
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        modifier = Modifier.weight(1f).testTag("exams_tab_tests")
+                    )
+                    ExamSegmentPill(
+                        label = s.tabResults,
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        modifier = Modifier.weight(1f).testTag("exams_tab_results")
+                    )
+                }
             }
 
             if (selectedTab == 0) {
                 if (snapshot.isFeeLocked) {
-                    Box(modifier = Modifier.padding(16.dp)) {
+                    Box(modifier = Modifier.padding(12.dp)) {
                         FeeLockedCard(dueAmount = snapshot.dueFee, onViewFeeLedger = onOpenFeeLedger)
                     }
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         if (snapshot.mcqTests.isEmpty()) {
                             item {
@@ -137,14 +157,15 @@ fun ExamsAndResultsScreen(
                                 McqTestCard(
                                     test = test,
                                     attempt = attempt,
+                                    nowMs = nowMs,
                                     onAction = { onOpenExam(test) }
                                 )
                             }
                         }
+                        item { Spacer(Modifier.height(6.dp)) }
                     }
                 }
             } else {
-                // Results & Scorecards tab
                 val publishedAttemptCards = remember(snapshot.mcqTests, snapshot.examAttempts) {
                     snapshot.mcqTests.mapNotNull { test ->
                         val att = snapshot.examAttempts[test.id]
@@ -157,8 +178,8 @@ fun ExamsAndResultsScreen(
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (publishedResults.isEmpty() && publishedAttemptCards.isEmpty()) {
                         item {
@@ -183,7 +204,6 @@ fun ExamsAndResultsScreen(
                             )
                         }
 
-                        // Published attempts that don't yet have a separate results node entry
                         val existingTestIds = publishedResults.map { it.testId }.toSet()
                         val extraAttempts = publishedAttemptCards.filter { it.first.id !in existingTestIds }
                         items(extraAttempts, key = { it.first.id }) { (test, attempt) ->
@@ -210,6 +230,7 @@ fun ExamsAndResultsScreen(
                             )
                         }
                     }
+                    item { Spacer(Modifier.height(6.dp)) }
                 }
             }
         }
@@ -235,19 +256,20 @@ private fun ExamSegmentPill(
     val ext = LocalYouNexColors.current
     Surface(
         modifier = modifier
-            .height(44.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .height(32.dp)
+            .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) MaterialTheme.colorScheme.primary else ext.cardSurface,
-        border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else ext.cardBorder)
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
     ) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp)) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (selected) Color.White else ext.textPrimary,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) Color.White else ext.textMuted,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -257,67 +279,75 @@ private fun ExamSegmentPill(
 private fun McqTestCard(
     test: McqTest,
     attempt: ExamAttempt?,
+    nowMs: Long,
     onAction: () -> Unit
 ) {
     val ext = LocalYouNexColors.current
     val s = LocalStrings.current
-    val now = System.currentTimeMillis()
     val phase = when {
-        test.startAt > 0L && now < test.startAt -> ExamPhase.UPCOMING
-        test.endAt > 0L && now > test.endAt -> ExamPhase.ENDED
+        test.startAt > 0L && nowMs < test.startAt -> ExamPhase.UPCOMING
+        test.endAt > 0L && nowMs > test.endAt -> ExamPhase.ENDED
         else -> ExamPhase.LIVE
     }
 
     val (pillText, pillBg, pillFg) = when {
-        attempt != null -> Triple(if (s.isHindi) "जमा किया गया" else "Submitted", ext.successSoft, ext.success)
+        attempt != null -> Triple(if (s.isHindi) "जमा" else "Submitted", ext.successSoft, ext.success)
         phase == ExamPhase.LIVE -> Triple("● LIVE", ext.dangerSoft, ext.danger)
-        phase == ExamPhase.UPCOMING -> Triple(if (s.isHindi) "आगामी" else "Upcoming", ext.warningSoft, ext.warning)
+        phase == ExamPhase.UPCOMING -> {
+            val leftSec = ((test.startAt - nowMs) / 1000L).coerceAtLeast(0L)
+            val txt = if (leftSec < 3600L) "In ${formatHms(leftSec)}" else if (s.isHindi) "आगामी" else "Upcoming"
+            Triple(txt, ext.warningSoft, ext.warning)
+        }
         else -> Triple(if (s.isHindi) "समाप्त" else "Ended", ext.cardBorder, ext.textMuted)
     }
 
-    YouNexCard(modifier = Modifier.fillMaxWidth()) {
+    YouNexCard(modifier = Modifier.fillMaxWidth(), contentPadding = 10.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(test.title, style = MaterialTheme.typography.titleMedium, color = ext.textPrimary)
-                Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    StatusPill(test.subject, ext.primarySoft, MaterialTheme.colorScheme.primary)
-                    StatusPill("${test.durationMinutes} min", ext.secondarySoft, ext.secondaryAccent)
-                }
-            }
+            Text(
+                text = test.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = ext.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(8.dp))
             StatusPill(pillText, pillBg, pillFg)
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(5.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            StatusPill(test.subject, ext.primarySoft, MaterialTheme.colorScheme.primary)
+            StatusPill("${test.durationMinutes}m", ext.secondarySoft, ext.secondaryAccent)
             Text(
-                text = "${test.questions.size} Qs • ${test.totalMarks.roundToInt()} Marks",
-                style = MaterialTheme.typography.bodySmall,
-                color = ext.textMuted
-            )
-            Text(
-                text = "+${test.positiveMarks} / -${test.negativeMarks}",
-                style = MaterialTheme.typography.bodySmall,
-                color = ext.textMuted
-            )
-        }
-        if (test.startAt > 0L) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Schedule: ${formatEpochShort(test.startAt)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = ext.textMuted
+                text = "${test.questions.size} Qs • ${test.totalMarks.roundToInt()}M • +${test.positiveMarks}/-${test.negativeMarks}",
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
-        Spacer(Modifier.height(12.dp))
+        if (test.startAt > 0L) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "${formatEpochShort(test.startAt)}" + if (test.endAt > 0L) " – ${formatEpochShort(test.endAt)}" else "",
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Spacer(Modifier.height(8.dp))
         val ctaLabel = when {
             attempt != null && test.resultPublished -> if (s.isHindi) "स्कोरकार्ड देखें" else "View Scorecard"
             attempt != null -> if (s.isHindi) "सबमिशन रसीद देखें" else "View Submission Receipt"
@@ -329,17 +359,21 @@ private fun McqTestCard(
         Button(
             onClick = onAction,
             enabled = attempt != null || phase != ExamPhase.ENDED,
-            modifier = Modifier.fillMaxWidth().height(46.dp).testTag("open_exam_${test.id}"),
-            shape = RoundedCornerShape(12.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(38.dp)
+                .testTag("open_exam_${test.id}"),
+            shape = RoundedCornerShape(9.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
         ) {
             val icon = when {
-                attempt != null -> Icons.Rounded.ReceiptLong
+                attempt != null -> Icons.AutoMirrored.Rounded.ReceiptLong
                 phase == ExamPhase.UPCOMING -> Icons.Rounded.Schedule
                 else -> Icons.Rounded.PlayArrow
             }
-            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(ctaLabel, style = MaterialTheme.typography.labelLarge)
+            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(ctaLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -348,13 +382,14 @@ private fun McqTestCard(
 fun AccuracyRingChart(
     percentage: Float,
     ringColor: Color,
+    size: Dp = 56.dp,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalYouNexColors.current
     val track = ext.cardBorder
-    Box(modifier = modifier.size(74.dp), contentAlignment = Alignment.Center) {
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokeWidth = 8.dp.toPx()
+            val strokeWidth = 6.dp.toPx()
             drawArc(
                 color = track,
                 startAngle = -90f,
@@ -372,7 +407,7 @@ fun AccuracyRingChart(
         }
         Text(
             text = "${percentage.roundToInt()}%",
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.labelMedium,
             color = ext.textPrimary,
             fontWeight = FontWeight.ExtraBold
         )
@@ -388,25 +423,32 @@ private fun PublishedResultCard(
     val ext = LocalYouNexColors.current
     val s = LocalStrings.current
 
-    YouNexCard(modifier = Modifier.fillMaxWidth()) {
+    YouNexCard(modifier = Modifier.fillMaxWidth(), contentPadding = 10.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             AccuracyRingChart(
                 percentage = result.accuracy.toFloat(),
-                ringColor = EmeraldSuccess
+                ringColor = EmeraldSuccess,
+                size = 54.dp
             )
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(result.testTitle, style = MaterialTheme.typography.titleMedium, color = ext.textPrimary)
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = result.testTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = ext.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Text(
                     text = "Score: ${"%.1f".format(result.score)} / ${result.totalMarks.roundToInt()} (${result.percentage.roundToInt()}%)",
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     if (result.rank > 0) {
                         StatusPill("Rank #${result.rank}", ext.secondarySoft, ext.secondaryAccent)
                     }
@@ -417,15 +459,20 @@ private fun PublishedResultCard(
         }
 
         if (canReviewSolutions) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
             OutlinedButton(
                 onClick = onReviewSolutions,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp)
+                modifier = Modifier.fillMaxWidth().height(36.dp),
+                shape = RoundedCornerShape(8.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
             ) {
-                Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(if (s.isHindi) "प्रश्न-दर-प्रश्न हल देखें" else "Review Question-by-Question Solutions")
+                Text(
+                    text = if (s.isHindi) "प्रश्न-दर-प्रश्न हल देखें" else "Review Solutions",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
     }
@@ -443,14 +490,14 @@ fun SolutionReviewSheetContent(
     LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp),
-        contentPadding = PaddingValues(bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 14.dp),
+        contentPadding = PaddingValues(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
             Text(
                 text = if (s.isHindi) "विस्तृत हल समीक्षा" else "Solution Review — ${test.title}",
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 color = ext.textPrimary
             )
         }
@@ -458,12 +505,12 @@ fun SolutionReviewSheetContent(
             val q = test.questions[idx]
             val chosen = attempt.answers[q.id]
             val isCorrect = chosen != null && chosen == q.correctIndex
-            YouNexCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
+            YouNexCard(modifier = Modifier.fillMaxWidth(), contentPadding = 10.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Q.${idx + 1}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text("Q.${idx + 1}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     val (lbl, bg, fg) = when {
                         chosen == null -> Triple("Skipped", ext.cardBorder, ext.textMuted)
                         isCorrect -> Triple("Correct", ext.successSoft, ext.success)
@@ -471,13 +518,14 @@ fun SolutionReviewSheetContent(
                     }
                     StatusPill(lbl, bg, fg)
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = if (s.isHindi && q.questionTextHi.isNotBlank()) q.questionTextHi else q.questionText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ext.textPrimary
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ext.textPrimary,
+                    fontWeight = FontWeight.Medium
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 q.options.forEachIndexed { optIdx, optText ->
                     val isRightOpt = optIdx == q.correctIndex
                     val isChosenOpt = optIdx == chosen
@@ -487,24 +535,24 @@ fun SolutionReviewSheetContent(
                         else -> Color.Transparent
                     }
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(7.dp),
                         color = bg,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 1.5.dp)
                     ) {
                         Text(
                             text = "${labels.getOrElse(optIdx) { "${optIdx + 1}" }}. $optText",
                             style = MaterialTheme.typography.bodySmall,
                             color = ext.textPrimary,
                             fontWeight = if (isRightOpt || isChosenOpt) FontWeight.Bold else FontWeight.Normal,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
                 }
                 if (q.explanation.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = "Explanation: ${q.explanation}",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = ext.textMuted
                     )
                 }
@@ -516,6 +564,6 @@ fun SolutionReviewSheetContent(
 fun formatEpochShort(epochMs: Long): String {
     if (epochMs <= 0L) return "-"
     return runCatching {
-        SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.US).format(Date(epochMs))
+        SimpleDateFormat("dd MMM, hh:mm a", Locale.US).format(Date(epochMs))
     }.getOrDefault("-")
 }

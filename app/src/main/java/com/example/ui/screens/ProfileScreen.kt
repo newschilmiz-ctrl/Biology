@@ -23,13 +23,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.FactCheck
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.EditCalendar
-import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PictureAsPdf
@@ -69,6 +69,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.StudentPortalSnapshot
@@ -126,19 +127,17 @@ fun ProfileScreen(
             ProfileSubSection.MENU -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // 1. Digital Gate-Scan QR ID Card
                     item {
                         DigitalQrIdCard(snapshot = snapshot)
                     }
 
-                    // 2. Quick Menu Cards
                     item {
-                        YouNexCard(modifier = Modifier.fillMaxWidth(), contentPadding = 8.dp) {
+                        YouNexCard(modifier = Modifier.fillMaxWidth(), contentPadding = 4.dp) {
                             ProfileMenuRow(
-                                icon = Icons.Rounded.FactCheck,
+                                icon = Icons.AutoMirrored.Rounded.FactCheck,
                                 iconTint = EmeraldSuccess,
                                 iconBg = ext.successSoft,
                                 title = s.myAttendance,
@@ -169,7 +168,6 @@ fun ProfileScreen(
                         }
                     }
 
-                    // 3. Parent Report (WhatsApp)
                     item {
                         Button(
                             onClick = {
@@ -177,32 +175,31 @@ fun ProfileScreen(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(50.dp)
+                                .height(42.dp)
                                 .testTag("profile_whatsapp_share"),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess)
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                         ) {
-                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(s.shareParentReport, style = MaterialTheme.typography.labelLarge, color = Color.White)
                         }
                     }
 
-                    // 4. Preferences & Account
                     item {
-                        YouNexCard(modifier = Modifier.fillMaxWidth(), contentPadding = 8.dp) {
-                            // Language Toggle
+                        YouNexCard(modifier = Modifier.fillMaxWidth(), contentPadding = 4.dp) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable(onClick = onToggleLanguage)
-                                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                                    .padding(horizontal = 10.dp, vertical = 9.dp)
                                     .testTag("profile_language_toggle"),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.Translate, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.width(12.dp))
-                                Text(s.languageLabel, style = MaterialTheme.typography.titleSmall, color = ext.textPrimary, modifier = Modifier.weight(1f))
+                                Icon(Icons.Rounded.Translate, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Text(s.languageLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = ext.textPrimary, modifier = Modifier.weight(1f))
                                 StatusPill(
                                     text = if (s.isHindi) "हिन्दी" else "English",
                                     containerColor = ext.primarySoft,
@@ -210,22 +207,20 @@ fun ProfileScreen(
                                 )
                             }
                             MenuDivider()
-                            // Dark Mode Switch
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable(onClick = onToggleDarkTheme)
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    .padding(horizontal = 10.dp, vertical = 3.dp)
                                     .testTag("profile_dark_mode_toggle"),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.DarkMode, contentDescription = null, tint = ext.secondaryAccent)
-                                Spacer(Modifier.width(12.dp))
-                                Text(s.darkModeLabel, style = MaterialTheme.typography.titleSmall, color = ext.textPrimary, modifier = Modifier.weight(1f))
+                                Icon(Icons.Rounded.DarkMode, contentDescription = null, tint = ext.secondaryAccent, modifier = Modifier.size(19.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Text(s.darkModeLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = ext.textPrimary, modifier = Modifier.weight(1f))
                                 Switch(checked = isDarkTheme, onCheckedChange = { onToggleDarkTheme() })
                             }
                             MenuDivider()
-                            // Set / Change Password
                             ProfileMenuRow(
                                 icon = Icons.Rounded.Key,
                                 iconTint = MaterialTheme.colorScheme.primary,
@@ -238,23 +233,24 @@ fun ProfileScreen(
                         }
                     }
 
-                    // 5. Logout Button
                     item {
                         OutlinedButton(
                             onClick = { showLogoutDialog = true },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .height(42.dp)
                                 .testTag("profile_logout_button"),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, ext.danger.copy(alpha = 0.5f)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ext.danger)
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ext.danger),
+                            contentPadding = PaddingValues(0.dp)
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
+                            Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(s.logoutLabel, style = MaterialTheme.typography.labelLarge)
                         }
                     }
+                    item { Spacer(Modifier.height(6.dp)) }
                 }
             }
 
@@ -329,23 +325,22 @@ fun DigitalQrIdCard(
         QrAndPdfUtils.buildGateQrPayload(snapshot)
     }
     val qrBitmap = remember(qrPayload) {
-        QrAndPdfUtils.generateQrBitmap(qrPayload, 420)
+        QrAndPdfUtils.generateQrBitmap(qrPayload, 360)
     }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
         color = ext.cardSurface,
         border = BorderStroke(1.dp, ext.cardBorder),
-        shadowElevation = if (ext.isDark) 0.dp else 3.dp
+        shadowElevation = if (ext.isDark) 0.dp else 2.dp
     ) {
         Column {
-            // Institute Header Strip
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Brush.horizontalGradient(listOf(HeroNavyStart, HeroBlueEnd)))
-                    .padding(horizontal = 18.dp, vertical = 14.dp)
+                    .padding(horizontal = 12.dp, vertical = 9.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -355,14 +350,16 @@ fun DigitalQrIdCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = inst.name.ifBlank { "You Nex Coaching" },
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleSmall,
                             color = Color.White,
-                            fontWeight = FontWeight.ExtraBold
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         if (inst.city.isNotBlank() || inst.mobile.isNotBlank()) {
                             Text(
                                 text = listOf(inst.city, inst.mobile).filter { it.isNotBlank() }.joinToString(" • "),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = Color.White.copy(alpha = 0.85f)
                             )
                         }
@@ -375,16 +372,15 @@ fun DigitalQrIdCard(
                 }
             }
 
-            // Student Details + High-Contrast QR Code
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (me.photoUrl.startsWith("http")) {
@@ -393,46 +389,49 @@ fun DigitalQrIdCard(
                                 contentDescription = me.name,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(38.dp)
                                     .clip(CircleShape)
                             )
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(38.dp)
                                     .clip(CircleShape)
                                     .background(ext.primarySoft),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Icon(Icons.Rounded.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                             }
                         }
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(8.dp))
                         Column {
-                            Text(me.name.ifBlank { "Student" }, style = MaterialTheme.typography.titleMedium, color = ext.textPrimary)
-                            Text("Roll: ${me.displayRoll}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = me.name.ifBlank { "Student" },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = ext.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text("Roll: ${me.displayRoll}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
                     if (me.course.isNotBlank() || me.batch.isNotBlank()) {
                         Text(
                             text = listOf(me.course, me.batch).filter { it.isNotBlank() }.joinToString(" • "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ext.textMuted
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     if (me.mobile.isNotBlank()) {
-                        Text("Mob: ${me.mobile}", style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
-                    }
-                    if (me.father.isNotBlank()) {
-                        Text("Father: ${me.father}", style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                        Text("Mob: ${me.mobile}", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                     }
                 }
 
-                Spacer(Modifier.width(12.dp))
-                // Crisp White QR Scan Plate (always white background for gate scanners even in Dark Mode!)
+                Spacer(Modifier.width(8.dp))
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = Color.White,
                     border = BorderStroke(1.dp, Color(0xFFE2E8F0))
                 ) {
@@ -441,8 +440,8 @@ fun DigitalQrIdCard(
                             bitmap = qrBitmap.asImageBitmap(),
                             contentDescription = "Student Gate QR Code",
                             modifier = Modifier
-                                .size(116.dp)
-                                .padding(6.dp)
+                                .size(92.dp)
+                                .padding(4.dp)
                         )
                     }
                 }
@@ -465,27 +464,27 @@ private fun ProfileMenuRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 12.dp)
+            .padding(horizontal = 8.dp, vertical = 8.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(34.dp)
+                .clip(RoundedCornerShape(9.dp))
                 .background(iconBg),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(18.dp))
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = ext.textPrimary)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ext.textPrimary)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
         }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = ext.textMuted)
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = ext.textMuted, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -495,7 +494,7 @@ private fun MenuDivider() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 10.dp)
             .height(1.dp)
             .background(ext.cardBorder)
     )
@@ -520,8 +519,8 @@ private fun AttendanceDetailView(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
             Row(
@@ -530,25 +529,26 @@ private fun AttendanceDetailView(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                     }
-                    Text(s.myAttendance, style = MaterialTheme.typography.titleLarge, color = ext.textPrimary)
+                    Text(s.myAttendance, style = MaterialTheme.typography.titleMedium, color = ext.textPrimary)
                 }
                 OutlinedButton(
                     onClick = { showCorrectionSheet = true },
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.testTag("attendance_request_correction_btn")
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.height(34.dp).testTag("attendance_request_correction_btn"),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                 ) {
-                    Icon(Icons.Rounded.EditCalendar, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Rounded.EditCalendar, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(s.requestCorrection, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
 
         item {
-            YouNexCard(modifier = Modifier.fillMaxWidth()) {
+            YouNexCard(modifier = Modifier.fillMaxWidth(), contentPadding = 10.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -556,19 +556,20 @@ private fun AttendanceDetailView(
                 ) {
                     AccuracyRingChart(
                         percentage = pct.toFloat(),
-                        ringColor = if (pct < 75 && snapshot.attendance.isNotEmpty()) CrimsonDanger else EmeraldSuccess
+                        ringColor = if (pct < 75 && snapshot.attendance.isNotEmpty()) CrimsonDanger else EmeraldSuccess,
+                        size = 54.dp
                     )
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("$presentCount", style = MaterialTheme.typography.headlineSmall, color = ext.success, fontWeight = FontWeight.Bold)
-                        Text("Present", style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                        Text("$presentCount", style = MaterialTheme.typography.titleLarge, color = ext.success, fontWeight = FontWeight.Bold)
+                        Text("Present", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("$absentCount", style = MaterialTheme.typography.headlineSmall, color = ext.danger, fontWeight = FontWeight.Bold)
-                        Text("Absent", style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                        Text("$absentCount", style = MaterialTheme.typography.titleLarge, color = ext.danger, fontWeight = FontWeight.Bold)
+                        Text("Absent", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("${snapshot.attendance.size}", style = MaterialTheme.typography.headlineSmall, color = ext.textPrimary, fontWeight = FontWeight.Bold)
-                        Text("Total", style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                        Text("${snapshot.attendance.size}", style = MaterialTheme.typography.titleLarge, color = ext.textPrimary, fontWeight = FontWeight.Bold)
+                        Text("Total", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                     }
                 }
             }
@@ -577,7 +578,7 @@ private fun AttendanceDetailView(
         if (snapshot.attendance.isEmpty()) {
             item {
                 EmptyStateCard(
-                    icon = Icons.Rounded.FactCheck,
+                    icon = Icons.AutoMirrored.Rounded.FactCheck,
                     title = s.myAttendance,
                     subtitle = if (s.isHindi) "उपस्थिति रिकॉर्ड अभी उपलब्ध नहीं हैं।" else "No attendance records logged yet."
                 )
@@ -591,18 +592,18 @@ private fun AttendanceDetailView(
                     isLate -> ext.warningSoft to ext.warning
                     else -> ext.dangerSoft to ext.danger
                 }
-                YouNexCard(modifier = Modifier.fillMaxWidth(), contentPadding = 14.dp) {
+                YouNexCard(modifier = Modifier.fillMaxWidth(), contentPadding = 9.dp) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text(rec.date, style = MaterialTheme.typography.titleSmall, color = ext.textPrimary)
+                            Text(rec.date, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = ext.textPrimary)
                             if (rec.markedAt.isNotBlank() || rec.remarks.isNotBlank()) {
                                 Text(
                                     text = listOf(rec.markedAt, rec.remarks).filter { it.isNotBlank() }.joinToString(" • "),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = ext.textMuted
                                 )
                             }
@@ -624,20 +625,20 @@ private fun AttendanceDetailView(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(s.requestCorrection, style = MaterialTheme.typography.headlineSmall, color = ext.textPrimary)
+                Text(s.requestCorrection, style = MaterialTheme.typography.titleMedium, color = ext.textPrimary)
                 OutlinedTextField(
                     value = date,
                     onValueChange = { date = it },
                     label = { Text("Date (YYYY-MM-DD)") },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("Present", "Late", "Leave").forEach { opt ->
                         FilterChip(
                             selected = newStatus == opt,
@@ -651,7 +652,7 @@ private fun AttendanceDetailView(
                     onValueChange = { reason = it },
                     label = { Text(if (s.isHindi) "कारण लिखें" else "Reason for Correction") },
                     minLines = 2,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Button(
@@ -661,8 +662,8 @@ private fun AttendanceDetailView(
                         }
                     },
                     enabled = date.isNotBlank() && reason.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    shape = RoundedCornerShape(12.dp)
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    shape = RoundedCornerShape(10.dp)
                 ) {
                     Text(s.requestCorrection)
                 }
@@ -683,20 +684,20 @@ private fun FeesLedgerDetailView(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
+                IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                 }
-                Text(s.feesAndReceipts, style = MaterialTheme.typography.titleLarge, color = ext.textPrimary)
+                Text(s.feesAndReceipts, style = MaterialTheme.typography.titleMedium, color = ext.textPrimary)
             }
         }
 
         item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FeeSummaryTile("Net Fee", "₹${me.netFee.roundToInt()}", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
                 FeeSummaryTile("Paid", "₹${me.paidFee.roundToInt()}", ext.success, Modifier.weight(1f))
                 FeeSummaryTile("Due", "₹${snapshot.dueFee.roundToInt()}", if (snapshot.dueFee > 0) ext.danger else ext.success, Modifier.weight(1f))
@@ -706,7 +707,7 @@ private fun FeesLedgerDetailView(
         if (me.discount > 0) {
             item {
                 StatusPill(
-                    text = "Scholarship / Discount Applied: ₹${me.discount.roundToInt()}",
+                    text = "Discount Applied: ₹${me.discount.roundToInt()}",
                     containerColor = ext.secondarySoft,
                     contentColor = ext.secondaryAccent
                 )
@@ -723,7 +724,7 @@ private fun FeesLedgerDetailView(
             }
         } else {
             items(snapshot.feePayments, key = { it.id }) { pay ->
-                YouNexCard(modifier = Modifier.fillMaxWidth()) {
+                YouNexCard(modifier = Modifier.fillMaxWidth(), contentPadding = 10.dp) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -732,30 +733,31 @@ private fun FeesLedgerDetailView(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "₹${pay.amount.roundToInt()}",
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleMedium,
                                 color = ext.success,
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
                                 text = "Receipt #${pay.receiptNo} • ${pay.date}",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = ext.textMuted
                             )
                             if (pay.remarks.isNotBlank()) {
-                                Text(pay.remarks, style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                                Text(pay.remarks, style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                             }
                         }
                         StatusPill(pay.mode, ext.primarySoft, MaterialTheme.colorScheme.primary)
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(6.dp))
                     OutlinedButton(
                         onClick = { onShareReceipt(pay) },
-                        modifier = Modifier.fillMaxWidth().testTag("share_receipt_${pay.id}"),
-                        shape = RoundedCornerShape(10.dp)
+                        modifier = Modifier.fillMaxWidth().height(36.dp).testTag("share_receipt_${pay.id}"),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(0.dp)
                     ) {
-                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(s.downloadReceipt, style = MaterialTheme.typography.labelMedium)
+                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(s.downloadReceipt, style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -766,10 +768,10 @@ private fun FeesLedgerDetailView(
 @Composable
 private fun FeeSummaryTile(label: String, amount: String, color: Color, modifier: Modifier = Modifier) {
     val ext = LocalYouNexColors.current
-    YouNexCard(modifier = modifier, contentPadding = 12.dp) {
+    YouNexCard(modifier = modifier, contentPadding = 9.dp) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
-        Spacer(Modifier.height(4.dp))
-        Text(amount, style = MaterialTheme.typography.titleLarge, color = color, fontWeight = FontWeight.ExtraBold)
+        Spacer(Modifier.height(2.dp))
+        Text(amount, style = MaterialTheme.typography.titleMedium, color = color, fontWeight = FontWeight.ExtraBold)
     }
 }
 
@@ -783,15 +785,15 @@ private fun TimetableDetailView(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
+                IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                 }
-                Text(s.classTimetable, style = MaterialTheme.typography.titleLarge, color = ext.textPrimary)
+                Text(s.classTimetable, style = MaterialTheme.typography.titleMedium, color = ext.textPrimary)
             }
         }
 
@@ -805,24 +807,23 @@ private fun TimetableDetailView(
             }
         } else {
             items(snapshot.timetable, key = { it.id }) { slot ->
-                YouNexCard(modifier = Modifier.fillMaxWidth()) {
+                YouNexCard(modifier = Modifier.fillMaxWidth(), contentPadding = 10.dp) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(slot.subject.ifBlank { "Class" }, style = MaterialTheme.typography.titleMedium, color = ext.textPrimary)
-                            Spacer(Modifier.height(4.dp))
+                            Text(slot.subject.ifBlank { "Class" }, style = MaterialTheme.typography.titleSmall, color = ext.textPrimary)
                             Text(
                                 text = listOf(slot.day, slot.time).filter { it.isNotBlank() }.joinToString(" • "),
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold
                             )
                             val facultyRoom = listOf(slot.faculty, slot.room).filter { it.isNotBlank() }.joinToString(" • ")
                             if (facultyRoom.isNotBlank()) {
-                                Text(facultyRoom, style = MaterialTheme.typography.bodySmall, color = ext.textMuted)
+                                Text(facultyRoom, style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                             }
                         }
                         StatusPill(slot.status.ifBlank { "Scheduled" }, ext.successSoft, ext.success)

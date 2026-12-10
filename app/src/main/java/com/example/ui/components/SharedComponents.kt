@@ -69,11 +69,11 @@ import kotlin.math.roundToInt
 fun YouNexCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    contentPadding: Dp = 16.dp,
+    contentPadding: Dp = 12.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val ext = LocalYouNexColors.current
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(13.dp)
     val cardModifier = if (onClick != null) {
         modifier.clip(shape).clickable(onClick = onClick)
     } else {
@@ -85,7 +85,7 @@ fun YouNexCard(
         shape = shape,
         colors = CardDefaults.cardColors(containerColor = ext.cardSurface),
         border = BorderStroke(1.dp, ext.cardBorder),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (ext.isDark) 0.dp else 1.5.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = if (ext.isDark) 0.dp else 1.dp)
     ) {
         Column(modifier = Modifier.padding(contentPadding), content = content)
     }
@@ -107,8 +107,8 @@ fun StatusPill(
             text = text,
             color = contentColor,
             style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
         )
     }
 }
@@ -121,16 +121,16 @@ fun EmptyStateCard(
     modifier: Modifier = Modifier
 ) {
     val ext = LocalYouNexColors.current
-    YouNexCard(modifier = modifier.fillMaxWidth()) {
+    YouNexCard(modifier = modifier.fillMaxWidth(), contentPadding = 12.dp) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 18.dp),
+                .padding(vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(42.dp)
                     .clip(CircleShape)
                     .background(ext.primarySoft),
                 contentAlignment = Alignment.Center
@@ -139,20 +139,20 @@ fun EmptyStateCard(
                     imageVector = icon,
                     contentDescription = title,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 color = ext.textPrimary,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = ext.textMuted,
                 textAlign = TextAlign.Center
             )
@@ -168,14 +168,14 @@ fun FeeLockedCard(
 ) {
     val ext = LocalYouNexColors.current
     val s = LocalStrings.current
-    YouNexCard(modifier = modifier.fillMaxWidth(), contentPadding = 24.dp) {
+    YouNexCard(modifier = modifier.fillMaxWidth(), contentPadding = 16.dp) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
                 modifier = Modifier
-                    .size(72.dp)
+                    .size(54.dp)
                     .clip(CircleShape)
                     .background(ext.dangerSoft),
                 contentAlignment = Alignment.Center
@@ -184,48 +184,48 @@ fun FeeLockedCard(
                     imageVector = Icons.Rounded.Lock,
                     contentDescription = s.feeLockedTitle,
                     tint = ext.danger,
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(26.dp)
                 )
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
             Text(
                 text = s.feeLockedTitle,
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.titleMedium,
                 color = ext.textPrimary,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 color = ext.dangerSoft
             ) {
                 Text(
                     text = if (s.isHindi) "बकाया फीस: ₹${dueAmount.roundToInt()}" else "Due Balance: ₹${dueAmount.roundToInt()}",
                     color = ext.danger,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = s.feeLockedDesc,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = ext.textMuted,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(14.dp))
             Button(
                 onClick = onViewFeeLedger,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .height(42.dp)
                     .testTag("fee_lock_view_ledger_button"),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
-                Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
+                Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(s.viewFeeLedgerBtn, style = MaterialTheme.typography.labelLarge)
             }
         }
@@ -235,7 +235,7 @@ fun FeeLockedCard(
 @Composable
 fun ShimmerBox(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 14.dp
+    cornerRadius: Dp = 12.dp
 ) {
     val ext = LocalYouNexColors.current
     val transition = rememberInfiniteTransition(label = "shimmer")
@@ -269,20 +269,20 @@ fun DashboardShimmerSkeleton(modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        ShimmerBox(modifier = Modifier.fillMaxWidth().height(152.dp), cornerRadius = 20.dp)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        ShimmerBox(modifier = Modifier.fillMaxWidth().height(118.dp), cornerRadius = 16.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             repeat(4) {
-                ShimmerBox(modifier = Modifier.weight(1f).height(84.dp), cornerRadius = 14.dp)
+                ShimmerBox(modifier = Modifier.weight(1f).height(68.dp), cornerRadius = 12.dp)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ShimmerBox(modifier = Modifier.weight(1f).height(96.dp), cornerRadius = 16.dp)
-            ShimmerBox(modifier = Modifier.weight(1f).height(96.dp), cornerRadius = 16.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ShimmerBox(modifier = Modifier.weight(1f).height(76.dp), cornerRadius = 12.dp)
+            ShimmerBox(modifier = Modifier.weight(1f).height(76.dp), cornerRadius = 12.dp)
         }
-        ShimmerBox(modifier = Modifier.fillMaxWidth().height(110.dp), cornerRadius = 16.dp)
+        ShimmerBox(modifier = Modifier.fillMaxWidth().height(88.dp), cornerRadius = 12.dp)
     }
 }
 

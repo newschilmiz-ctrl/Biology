@@ -488,13 +488,16 @@ class StudentDataRepository(
         runCatching {
             requireActiveSession()
             val me = _portalState.value.student
+            val safeAnswers = attempt.answers.entries.associate { (k, v) ->
+                CryptoUtils.sanitizeFirebaseKey(k) to v
+            }
             val payload = mapOf(
                 "testId" to attempt.testId,
                 "studentId" to currentStudentId,
                 "studentName" to me.name,
                 "admNo" to me.displayRoll,
                 "batch" to me.batch,
-                "answers" to attempt.answers,
+                "answers" to safeAnswers,
                 "score" to attempt.score,
                 "totalMarks" to attempt.totalMarks,
                 "correctCount" to attempt.correctCount,
@@ -504,7 +507,7 @@ class StudentDataRepository(
                 "tabSwitches" to attempt.tabSwitches,
                 "timeTakenSec" to attempt.timeTakenSec,
                 "submittedAt" to attempt.submittedAt,
-                "status" to "Submitted"
+                "status" to attempt.status.ifBlank { "Submitted" }
             )
             tenantNode(currentTenantId)
                 .child("examAttempts")
@@ -512,18 +515,21 @@ class StudentDataRepository(
                 .child(currentStudentId)
                 .setValueAwait(payload)
 
-            // Mark monitoring completed
-            tenantNode(currentTenantId)
-                .child("examMonitoring")
-                .child(attempt.testId)
-                .child(currentStudentId)
-                .updateChildrenAwait(
-                    mapOf(
-                        "status" to "Submitted",
-                        "tabSwitches" to attempt.tabSwitches,
-                        "lastHeartbeatAt" to System.currentTimeMillis()
+            // Mark monitoring completed (best-effort so submission still succeeds)
+            runCatching {
+                tenantNode(currentTenantId)
+                    .child("examMonitoring")
+                    .child(attempt.testId)
+                    .child(currentStudentId)
+                    .updateChildrenAwait(
+                        mapOf(
+                            "status" to "Submitted",
+                            "tabSwitches" to attempt.tabSwitches,
+                            "lastHeartbeatAt" to System.currentTimeMillis()
+                        )
                     )
-                )
+            }
+            Unit
         }
     }
 

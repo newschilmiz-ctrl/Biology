@@ -178,6 +178,36 @@ object QrAndPdfUtils {
         }.getOrDefault(false)
     }
 
+    fun downloadNoteToDevice(context: Context, title: String, rawUrl: String?): Result<String> = runCatching {
+        val validUrl = CryptoUtils.safeHttpUrl(rawUrl)
+            ?: error("Invalid document URL.")
+        val driveRegex = Regex("https?://drive\\.google\\.com/file/d/([^/]+)/?")
+        val finalUrl = driveRegex.find(validUrl)?.let {
+            "https://drive.google.com/uc?export=download&id=${it.groupValues[1]}"
+        } ?: validUrl
+
+        val cleanName = CryptoUtils.sanitizeFirebaseKey(title.ifBlank { "YouNex_Note" })
+            .take(48)
+        val ext = when {
+            finalUrl.lowercase().contains(".png") -> "png"
+            finalUrl.lowercase().contains(".jpg") || finalUrl.lowercase().contains(".jpeg") -> "jpg"
+            finalUrl.lowercase().contains(".webp") -> "webp"
+            else -> "pdf"
+        }
+        val fileName = "$cleanName.$ext"
+
+        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+        val request = android.app.DownloadManager.Request(Uri.parse(finalUrl))
+            .setTitle(title.ifBlank { fileName })
+            .setDescription("You Nex Student Notes")
+            .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, fileName)
+            .setAllowedOverMetered(true)
+            .setAllowedOverRoaming(true)
+        dm.enqueue(request)
+        fileName
+    }
+
     fun shareParentProgressReport(context: Context, snapshot: StudentPortalSnapshot, isHindi: Boolean) {
         val me = snapshot.student
         val inst = snapshot.tenantMeta.name

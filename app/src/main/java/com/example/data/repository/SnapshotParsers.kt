@@ -54,10 +54,10 @@ internal object SnapshotParsers {
         for (k in keys) {
             val v = child(k).value ?: continue
             when (v) {
-                is Number -> return v.toLong()
+                is Number -> return normalizeEpochMillis(v.toLong())
                 is String -> {
                     val trimmed = v.trim()
-                    trimmed.toLongOrNull()?.let { return it }
+                    trimmed.toLongOrNull()?.let { return normalizeEpochMillis(it) }
                     parseIsoOrDateToEpoch(trimmed)?.let { return it }
                 }
             }
@@ -65,8 +65,25 @@ internal object SnapshotParsers {
         return default
     }
 
-    fun DataSnapshot.intVal(vararg keys: String, default: Int = 0): Int =
-        dbl(*keys, default = default.toDouble()).toInt()
+    private fun normalizeEpochMillis(raw: Long): Long {
+        // Normalize Unix timestamps in seconds (e.g. 1733800000) to milliseconds
+        return if (raw in 1_000_000_000L..99_999_999_999L) raw * 1000L else raw
+    }
+
+    fun DataSnapshot.intVal(vararg keys: String, default: Int = 0): Int {
+        for (k in keys) {
+            val v = child(k).value ?: continue
+            when (v) {
+                is Number -> return v.toInt()
+                is String -> {
+                    val cleaned = v.trim().replace(",", "")
+                    cleaned.toDoubleOrNull()?.let { return it.toInt() }
+                    Regex("\\d+").find(cleaned)?.value?.toIntOrNull()?.let { return it }
+                }
+            }
+        }
+        return default
+    }
 
     fun DataSnapshot.boolVal(vararg keys: String, default: Boolean = false): Boolean {
         for (k in keys) {
@@ -74,8 +91,9 @@ internal object SnapshotParsers {
             when (v) {
                 is Boolean -> return v
                 is String -> {
-                    if (v.equals("true", ignoreCase = true) || v == "1") return true
-                    if (v.equals("false", ignoreCase = true) || v == "0") return false
+                    val low = v.trim().lowercase()
+                    if (low == "true" || low == "1" || low == "yes" || low == "published" || low == "live" || low == "active") return true
+                    if (low == "false" || low == "0" || low == "no" || low == "draft" || low == "archived") return false
                 }
                 is Number -> return v.toInt() != 0
             }
@@ -102,19 +120,54 @@ internal object SnapshotParsers {
     }
 
     fun parseIsoOrDateToEpoch(raw: String): Long? {
-        if (raw.isBlank()) return null
-        val patterns = listOf(
-            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+        val trimmed = raw.trim()
+        if (trimmed.isBlank()) return null
+
+        // ISO-8601 UTC strings ending with 'Z'
+        if (trimmed.endsWith("Z", ignoreCase = true)) {
+            val utcPatterns = listOf(
+                "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+                "yyyy-MM-dd'T'HH:mm:ss'Z'",
+                "yyyy-MM-dd'T'HH:mm'Z'"
+            )
+            for (pattern in utcPatterns) {
+                val parsed = runCatching {
+                    SimpleDateFormat(pattern, Locale.US).apply {
+                        timeZone = java.util.TimeZone.getTimeZone("UTC")
+                    }.parse(trimmed)?.time
+                }.getOrNull()
+                if (parsed != null) return parsed
+            }
+        }
+
+        // ISO-8601 with explicit offset (e.g. +05:30)
+        val offsetPatterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
+            "yyyy-MM-dd'T'HH:mm:ssXXX",
+            "yyyy-MM-dd'T'HH:mmXXX"
+        )
+        for (pattern in offsetPatterns) {
+            val parsed = runCatching {
+                SimpleDateFormat(pattern, Locale.US).parse(trimmed)?.time
+            }.getOrNull()
+            if (parsed != null) return parsed
+        }
+
+        val localPatterns = listOf(
             "yyyy-MM-dd'T'HH:mm:ss",
             "yyyy-MM-dd'T'HH:mm",
             "yyyy-MM-dd HH:mm:ss",
             "yyyy-MM-dd HH:mm",
+            "dd-MM-yyyy HH:mm:ss",
+            "dd-MM-yyyy HH:mm",
+            "dd/MM/yyyy HH:mm",
+            "dd MMM yyyy hh:mm a",
+            "yyyy-MM-dd hh:mm a",
             "yyyy-MM-dd"
         )
-        for (pattern in patterns) {
+        for (pattern in localPatterns) {
             val parsed = runCatching {
-                SimpleDateFormat(pattern, Locale.US).parse(raw)?.time
+                SimpleDateFormat(pattern, Locale.US).parse(trimmed)?.time
             }.getOrNull()
             if (parsed != null) return parsed
         }
@@ -409,33 +462,77 @@ internal object SnapshotParsers {
         val list = mutableListOf<McqTest>()
         for (c in snap.children) {
             val id = c.key ?: continue
+            val statusStr = c.str("status")
+            if (statusStr.equals("Draft", true) || statusStr.equals("Archived", true) || statusStr.equals("Deleted", true)) {
+                continue
+            }
             val published = if (c.child("published").exists()) c.boolVal("published", default = true) else true
             if (!published) continue
             val batch = c.str("batch", "batchName", default = "All Batches")
             if (!matchesBatch(batch, myBatch)) continue
 
-            val defaultPos = c.dbl("positiveMarks", "marksPerQuestion", default = 2.0)
-            val defaultNeg = c.dbl("negativeMarks", "negativeMarking", default = 0.5)
-            val questions = parseMcqQuestions(c.child("questions"), defaultPos, defaultNeg)
+            val defaultPos = c.dbl("positiveMarks", "marksPerQuestion", "correctMarks", default = 2.0)
+            val defaultNeg = c.dbl("negativeMarks", "negativeMarking", "wrongMarks", default = 0.5)
 
-            val totalMarks = c.dbl("totalMarks", default = 0.0).takeIf { it > 0 }
+            // Support questions under questions / items / mcqs / questionList OR nested inside sections
+            val questions = mutableListOf<McqQuestion>()
+            val directNodes = listOf("questions", "items", "mcqs", "questionList")
+            for (qKey in directNodes) {
+                val qSnap = c.child(qKey)
+                if (qSnap.exists() && qSnap.childrenCount > 0) {
+                    questions.addAll(parseMcqQuestions(qSnap, defaultPos, defaultNeg))
+                    break
+                }
+            }
+            if (questions.isEmpty() && c.child("sections").exists()) {
+                for (sec in c.child("sections").children) {
+                    val secName = sec.str("name", "title", default = sec.key ?: "General")
+                    val secQs = sec.child("questions").takeIf { it.exists() } ?: sec
+                    questions.addAll(parseMcqQuestions(secQs, defaultPos, defaultNeg, defaultSection = secName))
+                }
+            }
+
+            val totalMarks = c.dbl("totalMarks", "maxMarks", default = 0.0).takeIf { it > 0 }
                 ?: (questions.sumOf { it.marks }.takeIf { it > 0 } ?: 100.0)
+
+            val durationMin = c.intVal("durationMinutes", "duration", "durationMin", "timeLimit", "timeMinutes", default = 60).coerceAtLeast(1)
+
+            // Parse startAt & endAt including separate date + startTime / endTime combinations
+            val baseDate = c.str("date", "examDate", "testDate")
+            var startAt = c.lng("startAt", "startTime", "scheduledAt", "startTimestamp")
+            if (startAt == 0L && baseDate.isNotBlank()) {
+                val startClock = c.str("startTime", "time")
+                startAt = parseIsoOrDateToEpoch(
+                    if (startClock.isNotBlank()) "$baseDate $startClock" else baseDate
+                ) ?: 0L
+            }
+            var endAt = c.lng("endAt", "endTime", "endTimestamp", "expiresAt")
+            if (endAt == 0L && baseDate.isNotBlank()) {
+                val endClock = c.str("endTime")
+                if (endClock.isNotBlank()) {
+                    endAt = parseIsoOrDateToEpoch("$baseDate $endClock") ?: 0L
+                }
+            }
+            // Guard against misconfigured endAt <= startAt
+            if (startAt > 0L && endAt > 0L && endAt <= startAt) {
+                endAt = startAt + durationMin * 60_000L
+            }
 
             list.add(
                 McqTest(
                     id = id,
-                    title = c.str("title", "name", default = "Online CBT Test"),
+                    title = c.str("title", "name", "testName", default = "Online CBT Test"),
                     subject = c.str("subject", default = "All Subjects"),
                     batch = batch,
                     instructions = c.str("instructions", "description"),
-                    durationMinutes = c.intVal("durationMinutes", "duration", "durationMin", default = 60).coerceAtLeast(1),
+                    durationMinutes = durationMin,
                     totalMarks = totalMarks,
                     positiveMarks = defaultPos,
                     negativeMarks = defaultNeg,
-                    startAt = c.lng("startAt", "startTime", "scheduledAt"),
-                    endAt = c.lng("endAt", "endTime"),
+                    startAt = startAt,
+                    endAt = endAt,
                     shuffleQuestions = if (c.child("shuffleQuestions").exists()) c.boolVal("shuffleQuestions", default = true) else true,
-                    resultPublished = c.boolVal("resultPublished", "resultsPublished", "showResult", default = false),
+                    resultPublished = c.boolVal("resultPublished", "resultsPublished", "showResult", "publishResult", default = false),
                     published = published,
                     questions = questions
                 )
@@ -447,27 +544,49 @@ internal object SnapshotParsers {
     private fun parseMcqQuestions(
         node: DataSnapshot,
         defaultMarks: Double,
-        defaultNeg: Double
+        defaultNeg: Double,
+        defaultSection: String = "General"
     ): List<McqQuestion> {
         val list = mutableListOf<McqQuestion>()
         var idx = 0
         for (q in node.children) {
-            val qId = q.str("id", default = q.key ?: "q_$idx")
+            if (!q.hasChildren()) continue
+            val qId = q.str("id", "qId", default = q.key ?: "q_$idx")
             val options = mutableListOf<String>()
-            val optsNode = q.child("options")
-            if (optsNode.exists() && optsNode.childrenCount > 0) {
-                for (opt in optsNode.children) {
-                    options.add(opt.value?.toString()?.trim().orEmpty())
+            val optsNode = q.child("options").takeIf { it.exists() && it.childrenCount > 0 }
+                ?: q.child("choices").takeIf { it.exists() && it.childrenCount > 0 }
+            if (optsNode != null) {
+                val keyedChildren = optsNode.children.toList()
+                // Preserve numeric order (0,1,2,3) or alphabetical order (A,B,C,D)
+                val sorted = keyedChildren.sortedWith(
+                    compareBy(
+                        { it.key?.toIntOrNull() ?: Int.MAX_VALUE },
+                        { it.key.orEmpty() }
+                    )
+                )
+                for (opt in sorted) {
+                    val txt = if (opt.hasChildren()) {
+                        opt.str("text", "label", "value")
+                    } else {
+                        opt.value?.toString()?.trim().orEmpty()
+                    }
+                    if (txt.isNotEmpty()) options.add(txt)
                 }
             } else {
-                listOf("optA", "optB", "optC", "optD").forEach { key ->
-                    val v = q.str(key)
-                    if (v.isNotEmpty()) options.add(v)
-                }
-                if (options.isEmpty()) {
-                    listOf("a", "b", "c", "d").forEach { key ->
-                        val v = q.str(key)
-                        if (v.isNotEmpty()) options.add(v)
+                val keyGroups = listOf(
+                    listOf("optionA", "optionB", "optionC", "optionD"),
+                    listOf("optA", "optB", "optC", "optD"),
+                    listOf("opt1", "opt2", "opt3", "opt4"),
+                    listOf("option1", "option2", "option3", "option4"),
+                    listOf("a", "b", "c", "d"),
+                    listOf("A", "B", "C", "D"),
+                    listOf("o1", "o2", "o3", "o4")
+                )
+                for (group in keyGroups) {
+                    val extracted = group.map { q.str(it) }.filter { it.isNotEmpty() }
+                    if (extracted.size >= 2) {
+                        options.addAll(extracted)
+                        break
                     }
                 }
             }
@@ -480,20 +599,20 @@ internal object SnapshotParsers {
                 }
             }
 
-            val correctIdx = parseCorrectIndex(q)
-            val text = q.str("questionText", "question", "text", "q")
+            val text = q.str("questionText", "question", "text", "q", "title", "prompt", "questionEn", "en")
+            val correctIdx = parseCorrectIndex(q, options)
             if (text.isNotEmpty() && options.isNotEmpty()) {
                 list.add(
                     McqQuestion(
                         id = qId,
-                        section = q.str("section", "subject", default = "General"),
+                        section = q.str("section", "subject", default = defaultSection),
                         questionText = text,
-                        questionTextHi = q.str("questionTextHi", "questionHi"),
-                        imageUrl = q.str("imageUrl", "img"),
+                        questionTextHi = q.str("questionTextHi", "questionHi", "hi"),
+                        imageUrl = q.str("imageUrl", "img", "questionImg"),
                         options = options,
                         optionsHi = optionsHi,
                         correctIndex = correctIdx,
-                        explanation = q.str("explanation", "solution"),
+                        explanation = q.str("explanation", "solution", "answerNote"),
                         marks = q.dbl("marks", default = defaultMarks),
                         negativeMarks = q.dbl("negativeMarks", default = defaultNeg)
                     )
@@ -504,23 +623,42 @@ internal object SnapshotParsers {
         return list
     }
 
-    private fun parseCorrectIndex(q: DataSnapshot): Int {
+    private fun parseCorrectIndex(q: DataSnapshot, options: List<String>): Int {
         val raw = q.child("correctIndex").value
             ?: q.child("correctOption").value
             ?: q.child("answerIndex").value
+            ?: q.child("correctAns").value
+            ?: q.child("ans").value
             ?: q.child("answer").value
             ?: q.child("correct").value
+            ?: q.child("rightOption").value
             ?: return -1
         return when (raw) {
-            is Number -> raw.toInt()
+            is Number -> {
+                val n = raw.toInt()
+                when {
+                    n in options.indices -> n
+                    n == options.size -> n - 1 // Handle 1-based max option
+                    else -> -1
+                }
+            }
             is String -> {
-                val s = raw.trim().uppercase()
-                s.toIntOrNull() ?: when (s) {
+                val trimmed = raw.trim()
+                val upper = trimmed.uppercase().removePrefix("OPTION").removePrefix("OPT").trim(' ', '_', '-')
+                upper.toIntOrNull()?.let { n ->
+                    return when {
+                        n in options.indices -> n
+                        n == options.size -> n - 1
+                        else -> -1
+                    }
+                }
+                when (upper) {
                     "A" -> 0
                     "B" -> 1
                     "C" -> 2
                     "D" -> 3
-                    else -> -1
+                    "E" -> 4
+                    else -> options.indexOfFirst { it.equals(trimmed, ignoreCase = true) }
                 }
             }
             else -> -1
