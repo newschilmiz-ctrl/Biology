@@ -645,7 +645,10 @@ private fun MainStudentScaffold(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(s.digitalIdCard, style = MaterialTheme.typography.titleMedium, color = ext.textPrimary)
-                DigitalQrIdCard(snapshot = snapshot)
+                DigitalQrIdCard(
+                    snapshot = snapshot,
+                    onShowMessage = onShowMessage
+                )
             }
         }
     }
