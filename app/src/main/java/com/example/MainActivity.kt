@@ -3,6 +3,7 @@ package com.example
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.BorderStroke
@@ -196,6 +197,9 @@ class MainActivity : ComponentActivity() {
                             onSendOtp = { portalVm.sendEmailOtp() },
                             onVerifyOtp = portalVm::verifyEmailOtp,
                             onForgotPassword = portalVm::startForgotPasswordViaOtp,
+                            onSwitchToOtpAndSend = portalVm::switchToOtpAndSend,
+                            onEditOtpEmail = portalVm::editOtpEmail,
+                            onClearSelectedInstitute = portalVm::clearSelectedInstitute,
                             onSelectInstitute = portalVm::onInstituteSelected,
                             onDismissInstitutePicker = portalVm::dismissInstitutePicker,
                             onToggleLanguage = portalVm::toggleLanguage,
@@ -316,6 +320,10 @@ private fun MainStudentScaffold(
     var profileSubSection by remember { mutableStateOf(ProfileSubSection.MENU) }
     var showQrIdSheet by remember { mutableStateOf(false) }
     var showNoticesSheet by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = currentTab != MainTab.HOME) {
+        currentTab = MainTab.HOME
+    }
 
     LaunchedEffect(snackbarMessage) {
         if (!snackbarMessage.isNullOrBlank()) {

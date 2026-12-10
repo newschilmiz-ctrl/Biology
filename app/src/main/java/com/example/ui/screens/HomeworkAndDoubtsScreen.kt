@@ -5,7 +5,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,17 +17,24 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Image
@@ -34,6 +43,7 @@ import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -52,10 +62,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -159,7 +173,10 @@ fun HomeworkAndDoubtsScreen(
                                             )
                                         )
                                     } else {
-                                        onShowMessage("Worksheet link unavailable.")
+                                        onShowMessage(
+                                            if (s.isHindi) "वर्कशीट लिंक उपलब्ध नहीं है।"
+                                            else "Worksheet link unavailable."
+                                        )
                                     }
                                 },
                                 onUploadClick = { activeHwForUpload = hw }
@@ -270,10 +287,16 @@ private fun HomeworkCard(
         }
 
         Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
             StatusPill(homework.subject, ext.secondarySoft, ext.secondaryAccent)
             if (homework.dueDate.isNotBlank()) {
-                StatusPill("Due: ${homework.dueDate}", ext.cardBorder, ext.textPrimary)
+                val duePrefix = if (s.isHindi) "अंतिम तिथि:" else "Due:"
+                StatusPill("$duePrefix ${homework.dueDate}", ext.cardBorder, ext.textPrimary)
             }
         }
 
@@ -301,8 +324,9 @@ private fun HomeworkCard(
                 ) {
                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = ext.success, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(5.dp))
+                    val marksLbl = if (s.isHindi) "अंक" else "Marks"
                     Text(
-                        text = "Marks: ${submission.marks?.roundToInt() ?: 0}/${homework.maxMarks}" +
+                        text = "$marksLbl: ${submission.marks?.roundToInt() ?: 0}/${homework.maxMarks}" +
                             if (submission.teacherRemark.isNotBlank()) " • ${submission.teacherRemark}" else "",
                         style = MaterialTheme.typography.labelSmall,
                         color = ext.success,
@@ -360,8 +384,10 @@ private fun UploadHomeworkBottomSheet(
 ) {
     val ext = LocalYouNexColors.current
     val s = LocalStrings.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     var textAnswer by remember { mutableStateOf(existingSubmission?.textAnswer.orEmpty()) }
     var selectedUri by remember { mutableStateOf<Uri?>(null) }
+    var selectedIsImage by remember { mutableStateOf(false) }
     var selectedLabel by remember { mutableStateOf("") }
 
     val photoPicker = rememberLauncherForActivityResult(
@@ -369,7 +395,8 @@ private fun UploadHomeworkBottomSheet(
     ) { uri ->
         if (uri != null) {
             selectedUri = uri
-            selectedLabel = "Image attached (~55KB JPEG)"
+            selectedIsImage = true
+            selectedLabel = if (s.isHindi) "फ़ोटो संलग्न (~55KB JPEG)" else "Image attached (~55KB JPEG)"
         }
     }
 
@@ -378,7 +405,8 @@ private fun UploadHomeworkBottomSheet(
     ) { uri ->
         if (uri != null) {
             selectedUri = uri
-            selectedLabel = "Document/PDF attached (max 12MB)"
+            selectedIsImage = false
+            selectedLabel = if (s.isHindi) "दस्तावेज़/PDF संलग्न (अधिकतम 12MB)" else "Document/PDF attached (max 12MB)"
         }
     }
 
@@ -386,6 +414,8 @@ private fun UploadHomeworkBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -423,14 +453,22 @@ private fun UploadHomeworkBottomSheet(
                 }
             }
 
-            if (selectedLabel.isNotBlank()) {
-                StatusPill(selectedLabel, ext.successSoft, ext.success)
+            if (selectedUri != null) {
+                AttachmentPreviewBar(
+                    uri = selectedUri!!,
+                    isImage = selectedIsImage,
+                    label = selectedLabel,
+                    onRemove = {
+                        selectedUri = null
+                        selectedLabel = ""
+                    }
+                )
             }
 
             if (uploadProgress != null) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Uploading ${(uploadProgress * 100).roundToInt()}%...",
+                        text = if (s.isHindi) "अपलोड हो रहा है ${(uploadProgress * 100).roundToInt()}%..." else "Uploading ${(uploadProgress * 100).roundToInt()}%...",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -442,7 +480,10 @@ private fun UploadHomeworkBottomSheet(
             }
 
             Button(
-                onClick = { onSubmit(textAnswer, selectedUri) },
+                onClick = {
+                    keyboardController?.hide()
+                    onSubmit(textAnswer, selectedUri)
+                },
                 enabled = uploadProgress == null && (textAnswer.isNotBlank() || selectedUri != null),
                 modifier = Modifier.fillMaxWidth().height(44.dp).testTag("hw_submit_button"),
                 shape = RoundedCornerShape(10.dp)
@@ -454,6 +495,70 @@ private fun UploadHomeworkBottomSheet(
 }
 
 @Composable
+private fun AttachmentPreviewBar(
+    uri: Uri,
+    isImage: Boolean,
+    label: String,
+    onRemove: () -> Unit
+) {
+    val ext = LocalYouNexColors.current
+    Surface(
+        shape = RoundedCornerShape(9.dp),
+        color = ext.successSoft,
+        border = BorderStroke(1.dp, ext.success.copy(alpha = 0.25f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isImage) {
+                AsyncImage(
+                    model = uri,
+                    contentDescription = "Selected photo preview",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(ext.success.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.AttachFile, contentDescription = null, tint = ext.success, modifier = Modifier.size(18.dp))
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.success,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = "Remove attachment",
+                    tint = ext.danger,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun DoubtsSection(
     doubts: List<DoubtItem>,
     uploadProgress: Float?,
@@ -463,116 +568,76 @@ private fun DoubtsSection(
 ) {
     val ext = LocalYouNexColors.current
     val s = LocalStrings.current
-
-    var subject by remember { mutableStateOf("") }
-    var chapter by remember { mutableStateOf("") }
-    var question by remember { mutableStateOf("") }
-    var selectedUri by remember { mutableStateOf<Uri?>(null) }
-
-    val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri -> if (uri != null) selectedUri = uri }
-
-    val filePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri -> if (uri != null) selectedUri = uri }
+    var showAskDoubtSheet by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        // Compact Ask Doubt Action Card (keeps doubt threads & teacher solutions immediately visible)
         item {
-            YouNexCard(modifier = Modifier.fillMaxWidth(), contentPadding = 10.dp) {
-                Text(s.askDoubtTitle, style = MaterialTheme.typography.titleSmall, color = ext.textPrimary)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = subject,
-                        onValueChange = { subject = it },
-                        label = { Text(if (s.isHindi) "विषय" else "Subject", style = MaterialTheme.typography.labelSmall) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f).testTag("doubt_subject_input")
-                    )
-                    OutlinedTextField(
-                        value = chapter,
-                        onValueChange = { chapter = it },
-                        label = { Text(if (s.isHindi) "अध्याय" else "Chapter", style = MaterialTheme.typography.labelSmall) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.weight(1f).testTag("doubt_chapter_input")
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = question,
-                    onValueChange = { question = it },
-                    label = { Text(if (s.isHindi) "अपना प्रश्न लिखें..." else "Write your question...", style = MaterialTheme.typography.labelSmall) },
-                    minLines = 2,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("doubt_question_input")
-                )
-                Spacer(Modifier.height(8.dp))
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = {
-                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                        modifier = Modifier.weight(0.75f).height(38.dp),
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp)
+            YouNexCard(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { showAskDoubtSheet = true },
+                contentPadding = 10.dp
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(ext.primarySoft),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (s.isHindi) "फ़ोटो" else "Photo", style = MaterialTheme.typography.labelSmall)
+                        Icon(
+                            Icons.Rounded.Forum,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(19.dp)
+                        )
                     }
-                    OutlinedButton(
-                        onClick = { filePicker.launch(arrayOf("application/pdf", "image/*")) },
-                        modifier = Modifier.weight(0.65f).height(38.dp),
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = s.askDoubtTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = ext.textPrimary
+                        )
+                        Text(
+                            text = if (s.isHindi) "प्रश्न लिखें या फोटो/PDF भेजें" else "Type a question or attach photo / PDF",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Surface(
                         shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 6.dp)
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { showAskDoubtSheet = true }
+                            .testTag("open_ask_doubt_sheet_button")
                     ) {
-                        Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("PDF", style = MaterialTheme.typography.labelSmall)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = if (s.isHindi) "पूछें" else "Ask",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
-                    Button(
-                        onClick = {
-                            onAskDoubt(subject, chapter, question, selectedUri) { ok ->
-                                if (ok) {
-                                    question = ""
-                                    selectedUri = null
-                                }
-                            }
-                        },
-                        enabled = uploadProgress == null && (question.isNotBlank() || selectedUri != null),
-                        modifier = Modifier.weight(1f).height(38.dp).testTag("submit_doubt_button"),
-                        shape = RoundedCornerShape(8.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp)
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(s.submitDoubtBtn, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                    }
-                }
-
-                if (selectedUri != null) {
-                    Spacer(Modifier.height(6.dp))
-                    StatusPill(
-                        text = if (s.isHindi) "फ़ाइल संलग्न है" else "Attachment ready",
-                        containerColor = ext.successSoft,
-                        contentColor = ext.success
-                    )
-                }
-
-                if (uploadProgress != null) {
-                    Spacer(Modifier.height(6.dp))
-                    LinearProgressIndicator(
-                        progress = { uploadProgress },
-                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp))
-                    )
                 }
             }
         }
@@ -601,6 +666,170 @@ private fun DoubtsSection(
         }
         item { Spacer(Modifier.height(6.dp)) }
     }
+
+    if (showAskDoubtSheet) {
+        AskDoubtBottomSheet(
+            uploadProgress = uploadProgress,
+            onDismiss = { showAskDoubtSheet = false },
+            onSubmit = { subject, chapter, question, uri ->
+                onAskDoubt(subject, chapter, question, uri) { ok ->
+                    if (ok) showAskDoubtSheet = false
+                }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AskDoubtBottomSheet(
+    uploadProgress: Float?,
+    onDismiss: () -> Unit,
+    onSubmit: (String, String, String, Uri?) -> Unit
+) {
+    val ext = LocalYouNexColors.current
+    val s = LocalStrings.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val chapterFocus = remember { FocusRequester() }
+    val questionFocus = remember { FocusRequester() }
+
+    var subject by remember { mutableStateOf("") }
+    var chapter by remember { mutableStateOf("") }
+    var question by remember { mutableStateOf("") }
+    var selectedUri by remember { mutableStateOf<Uri?>(null) }
+    var selectedIsImage by remember { mutableStateOf(false) }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            selectedUri = uri
+            selectedIsImage = true
+        }
+    }
+
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            selectedUri = uri
+            selectedIsImage = false
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ext.cardSurface) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(s.askDoubtTitle, style = MaterialTheme.typography.titleMedium, color = ext.textPrimary)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = subject,
+                    onValueChange = { subject = it },
+                    label = { Text(if (s.isHindi) "विषय" else "Subject", style = MaterialTheme.typography.labelSmall) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { chapterFocus.requestFocus() }),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f).testTag("doubt_subject_input")
+                )
+                OutlinedTextField(
+                    value = chapter,
+                    onValueChange = { chapter = it },
+                    label = { Text(if (s.isHindi) "अध्याय" else "Chapter", style = MaterialTheme.typography.labelSmall) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { questionFocus.requestFocus() }),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(chapterFocus)
+                        .testTag("doubt_chapter_input")
+                )
+            }
+            OutlinedTextField(
+                value = question,
+                onValueChange = { question = it },
+                label = { Text(if (s.isHindi) "अपना प्रश्न लिखें..." else "Write your question...", style = MaterialTheme.typography.labelSmall) },
+                minLines = 3,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(questionFocus)
+                    .testTag("doubt_question_input")
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = {
+                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    modifier = Modifier.weight(1f).height(40.dp),
+                    shape = RoundedCornerShape(9.dp)
+                ) {
+                    Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(if (s.isHindi) "फ़ोटो जोड़ें" else "Add Photo", style = MaterialTheme.typography.labelSmall)
+                }
+                OutlinedButton(
+                    onClick = { filePicker.launch(arrayOf("application/pdf", "image/*")) },
+                    modifier = Modifier.weight(1f).height(40.dp),
+                    shape = RoundedCornerShape(9.dp)
+                ) {
+                    Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("PDF / File", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+
+            if (selectedUri != null) {
+                AttachmentPreviewBar(
+                    uri = selectedUri!!,
+                    isImage = selectedIsImage,
+                    label = if (selectedIsImage) {
+                        if (s.isHindi) "फ़ोटो संलग्न है" else "Photo attached"
+                    } else {
+                        if (s.isHindi) "PDF / फ़ाइल संलग्न है" else "PDF / file attached"
+                    },
+                    onRemove = { selectedUri = null }
+                )
+            }
+
+            if (uploadProgress != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = if (s.isHindi) "अपलोड हो रहा है ${(uploadProgress * 100).roundToInt()}%..." else "Uploading ${(uploadProgress * 100).roundToInt()}%...",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    LinearProgressIndicator(
+                        progress = { uploadProgress },
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp))
+                    )
+                }
+            }
+
+            Button(
+                onClick = {
+                    keyboardController?.hide()
+                    onSubmit(subject, chapter, question, selectedUri)
+                },
+                enabled = uploadProgress == null && (question.isNotBlank() || selectedUri != null),
+                modifier = Modifier.fillMaxWidth().height(44.dp).testTag("submit_doubt_button"),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(s.submitDoubtBtn, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
 }
 
 @Composable
@@ -623,15 +852,20 @@ private fun DoubtThreadCard(
     YouNexCard(modifier = Modifier.fillMaxWidth(), contentPadding = 10.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
                 StatusPill(doubt.subject.ifBlank { "General" }, ext.primarySoft, MaterialTheme.colorScheme.primary)
                 if (doubt.chapter.isNotBlank()) {
                     StatusPill(doubt.chapter, ext.secondarySoft, ext.secondaryAccent)
                 }
             }
+            Spacer(Modifier.width(6.dp))
             StatusPill(doubt.status, statusBg, statusFg)
         }
 

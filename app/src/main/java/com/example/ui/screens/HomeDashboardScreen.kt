@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -362,7 +364,7 @@ fun HomeDashboardScreen(
                                         )
                                     }
                                     StatusPill(
-                                        text = slot.status.ifBlank { "Live" },
+                                        text = slot.status.ifBlank { if (s.isHindi) "निर्धारित" else "Scheduled" },
                                         containerColor = ext.successSoft,
                                         contentColor = ext.success
                                     )
@@ -500,7 +502,9 @@ private fun InstituteHeroCard(
             )
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (me.displayRoll.isNotBlank()) HeroChip(text = "Roll: ${me.displayRoll}")

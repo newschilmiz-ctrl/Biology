@@ -40,6 +40,7 @@ data class AuthUiState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val infoMessage: String? = null,
+    val suggestOtpAction: Boolean = false,
     val instituteChoices: List<InstituteMatch> = emptyList(),
     val selectedInstitute: InstituteMatch? = null,
     val pendingInstituteAction: PendingInstituteAction = PendingInstituteAction.NONE,
@@ -86,33 +87,40 @@ class StudentPortalViewModel(
         viewModelScope.launch {
             _authGate.value = AuthGateState.CHECKING
             val saved = sessionStore.sessionFlow.first()
-            delay(550) // Crisp branded splash display
+            delay(240) // Fast branded splash
             if (!saved.isLoggedIn) {
+                val lastEmail = sessionStore.getLastEmail()
+                if (lastEmail.isNotBlank()) {
+                    _authUi.update { it.copy(email = lastEmail) }
+                }
                 _authGate.value = AuthGateState.UNAUTHENTICATED
                 return@launch
             }
-            val valid = authRepository.validateSavedSession(
-                tenantId = saved.tenantId,
-                studentId = saved.studentId,
-                email = saved.email
-            )
-            if (valid.isSuccess) {
-                dataRepository.startSync(saved.tenantId, saved.studentId)
-                _authGate.value = AuthGateState.AUTHENTICATED
-            } else {
-                // Keep offline cached session if network error; clear only if explicitly disabled/suspended
-                val msg = valid.exceptionOrNull()?.message.orEmpty()
-                val explicitlyRevoked = msg.contains("Suspended", ignoreCase = true) ||
-                    msg.contains("Disabled", ignoreCase = true) ||
-                    msg.contains("Archived", ignoreCase = true) ||
-                    msg.contains("Inactive", ignoreCase = true)
-                if (explicitlyRevoked) {
-                    sessionStore.clearLoginSession()
-                    _authUi.update { it.copy(errorMessage = msg) }
-                    _authGate.value = AuthGateState.UNAUTHENTICATED
-                } else {
-                    dataRepository.startSync(saved.tenantId, saved.studentId)
-                    _authGate.value = AuthGateState.AUTHENTICATED
+
+            // Optimistic instant Home launch (no waiting on slow networks)
+            dataRepository.startSync(saved.tenantId, saved.studentId)
+            _authGate.value = AuthGateState.AUTHENTICATED
+
+            // Background revocation check
+            launch {
+                val valid = authRepository.validateSavedSession(
+                    tenantId = saved.tenantId,
+                    studentId = saved.studentId,
+                    email = saved.email
+                )
+                if (valid.isFailure) {
+                    val msg = valid.exceptionOrNull()?.message.orEmpty()
+                    val explicitlyRevoked = msg.contains("Suspended", ignoreCase = true) ||
+                        msg.contains("Disabled", ignoreCase = true) ||
+                        msg.contains("Archived", ignoreCase = true) ||
+                        msg.contains("Inactive", ignoreCase = true)
+                    if (explicitlyRevoked) {
+                        dataRepository.stopSync()
+                        sessionStore.clearLoginSession()
+                        val lastEmail = sessionStore.getLastEmail()
+                        _authUi.value = AuthUiState(email = lastEmail, errorMessage = msg)
+                        _authGate.value = AuthGateState.UNAUTHENTICATED
+                    }
                 }
             }
         }
@@ -121,23 +129,60 @@ class StudentPortalViewModel(
     // ==================== AUTH ACTIONS ====================
 
     fun onEmailChanged(value: String) {
+        val current = _authUi.value
+        if (current.otpSent) return // Prevent accidental edits while OTP is active
         _authUi.update {
+            val changed = it.email.trim().lowercase() != value.trim().lowercase()
             it.copy(
                 email = value,
                 errorMessage = null,
-                selectedInstitute = if (it.email.trim().lowercase() != value.trim().lowercase()) null else it.selectedInstitute,
-                otpSent = if (it.email.trim().lowercase() != value.trim().lowercase()) false else it.otpSent
+                suggestOtpAction = false,
+                selectedInstitute = if (changed) null else it.selectedInstitute
+            )
+        }
+    }
+
+    fun editOtpEmail() {
+        otpTimerJob?.cancel()
+        _authUi.update {
+            it.copy(
+                otpSent = false,
+                otpCode = "",
+                otpChallengeId = "",
+                otpResendSeconds = 0,
+                errorMessage = null,
+                infoMessage = null,
+                suggestOtpAction = false
+            )
+        }
+    }
+
+    fun clearSelectedInstitute() {
+        otpTimerJob?.cancel()
+        _authUi.update {
+            it.copy(
+                selectedInstitute = null,
+                otpSent = false,
+                otpCode = "",
+                otpResendSeconds = 0,
+                errorMessage = null,
+                infoMessage = null
             )
         }
     }
 
     fun onPasswordChanged(value: String) {
-        _authUi.update { it.copy(password = value, errorMessage = null) }
+        _authUi.update { it.copy(password = value, errorMessage = null, suggestOtpAction = false) }
     }
 
     fun onOtpChanged(value: String) {
         val digits = value.filter { it.isDigit() }.take(6)
+        val prev = _authUi.value.otpCode
         _authUi.update { it.copy(otpCode = digits, errorMessage = null) }
+        // Auto-verify immediately when 6th digit is typed or pasted
+        if (digits.length == 6 && prev.length < 6 && _authUi.value.otpSent && !_authUi.value.isLoading) {
+            verifyEmailOtp()
+        }
     }
 
     fun onAuthModeChanged(mode: AuthMode) {
@@ -146,12 +191,32 @@ class StudentPortalViewModel(
                 mode = mode,
                 isForgotPasswordFlow = false,
                 errorMessage = null,
-                infoMessage = null
+                infoMessage = null,
+                suggestOtpAction = false
             )
         }
     }
 
+    fun switchToOtpAndSend() {
+        val email = _authUi.value.email.trim()
+        _authUi.update {
+            it.copy(
+                mode = AuthMode.EMAIL_OTP,
+                isForgotPasswordFlow = false,
+                otpSent = false,
+                otpCode = "",
+                errorMessage = null,
+                infoMessage = null,
+                suggestOtpAction = false
+            )
+        }
+        if (email.contains("@") && email.contains(".")) {
+            sendEmailOtp()
+        }
+    }
+
     fun startForgotPasswordViaOtp() {
+        val email = _authUi.value.email.trim()
         _authUi.update {
             it.copy(
                 mode = AuthMode.EMAIL_OTP,
@@ -159,8 +224,12 @@ class StudentPortalViewModel(
                 otpSent = false,
                 otpCode = "",
                 errorMessage = null,
+                suggestOtpAction = false,
                 infoMessage = "Apna Student Email dalein aur OTP verify karke naya password set karein."
             )
+        }
+        if (email.contains("@") && email.contains(".")) {
+            sendEmailOtp()
         }
     }
 
@@ -202,7 +271,7 @@ class StudentPortalViewModel(
         }
 
         viewModelScope.launch {
-            _authUi.update { it.copy(isLoading = true, errorMessage = null, infoMessage = null) }
+            _authUi.update { it.copy(isLoading = true, errorMessage = null, infoMessage = null, suggestOtpAction = false) }
             when (val res = authRepository.loginWithPassword(email, state.password, overrideMatch ?: state.selectedInstitute)) {
                 is AuthLoginResult.Success -> {
                     dataRepository.startSync(res.tenantId, res.studentId)
@@ -210,6 +279,7 @@ class StudentPortalViewModel(
                         it.copy(
                             isLoading = false,
                             password = "",
+                            suggestOtpAction = false,
                             showSetPasswordSheet = res.needsPasswordSetup
                         )
                     }
@@ -225,7 +295,13 @@ class StudentPortalViewModel(
                     }
                 }
                 is AuthLoginResult.Error -> {
-                    _authUi.update { it.copy(isLoading = false, errorMessage = res.message) }
+                    _authUi.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = res.message,
+                            suggestOtpAction = res.suggestOtpLogin
+                        )
+                    }
                 }
             }
         }
@@ -389,9 +465,11 @@ class StudentPortalViewModel(
 
     fun logout() {
         viewModelScope.launch {
+            otpTimerJob?.cancel()
             dataRepository.stopSync()
             sessionStore.clearLoginSession()
-            _authUi.value = AuthUiState()
+            val lastEmail = sessionStore.getLastEmail()
+            _authUi.value = AuthUiState(email = lastEmail)
             _authGate.value = AuthGateState.UNAUTHENTICATED
         }
     }

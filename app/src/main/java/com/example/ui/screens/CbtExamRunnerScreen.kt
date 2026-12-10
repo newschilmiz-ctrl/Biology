@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -77,6 +78,7 @@ import com.example.data.model.ExamPhase
 import com.example.data.model.QuestionVisitState
 import com.example.ui.components.StatusPill
 import com.example.ui.components.YouNexCard
+import com.example.ui.components.ZoomableImageDialog
 import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.AcademicViolet
 import com.example.ui.theme.CrimsonDanger
@@ -110,6 +112,7 @@ fun CbtExamRunnerScreen(
     var showPaletteSheet by remember { mutableStateOf(false) }
     var showSubmitConfirm by remember { mutableStateOf(false) }
     var showSolutionReview by remember { mutableStateOf(false) }
+    var zoomQuestionImageUrl by remember { mutableStateOf<String?>(null) }
 
     // Track background / tab switches during live CBT
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -204,10 +207,10 @@ fun CbtExamRunnerScreen(
                                 textAlign = TextAlign.Center
                             )
                             Spacer(Modifier.height(2.dp))
-                            ReceiptMetaRow("Answered", "${submitted.answers.size}")
-                            ReceiptMetaRow("Time Taken", formatHms(submitted.timeTakenSec))
-                            ReceiptMetaRow("Submitted At", formatEpochShort(submitted.submittedAt))
-                            ReceiptMetaRow("Tab Switches", "${submitted.tabSwitches}")
+                            ReceiptMetaRow(if (s.isHindi) "उत्तर दिए गए" else "Answered", "${submitted.answers.size}")
+                            ReceiptMetaRow(if (s.isHindi) "लिया गया समय" else "Time Taken", formatHms(submitted.timeTakenSec))
+                            ReceiptMetaRow(if (s.isHindi) "जमा समय" else "Submitted At", formatEpochShort(submitted.submittedAt))
+                            ReceiptMetaRow(if (s.isHindi) "टैब स्विच" else "Tab Switches", "${submitted.tabSwitches}")
                         }
                     }
                 } else {
@@ -218,7 +221,12 @@ fun CbtExamRunnerScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            AccuracyRingChart(percentage = submitted.accuracy.toFloat(), ringColor = EmeraldSuccess, size = 64.dp)
+                            AccuracyRingChart(
+                                percentage = submitted.accuracy.toFloat(),
+                                ringColor = EmeraldSuccess,
+                                size = 68.dp,
+                                label = if (s.isHindi) "सटीकता" else "Acc"
+                            )
                             Text(
                                 text = "${"%.1f".format(submitted.score)} / ${submitted.totalMarks.roundToInt()}",
                                 style = MaterialTheme.typography.headlineMedium,
@@ -226,7 +234,11 @@ fun CbtExamRunnerScreen(
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Text(
-                                text = "Score ${pct.roundToInt()}% • Accuracy ${submitted.accuracy.roundToInt()}%",
+                                text = if (s.isHindi) {
+                                    "स्कोर ${pct.roundToInt()}% • सटीकता ${submitted.accuracy.roundToInt()}%"
+                                } else {
+                                    "Score ${pct.roundToInt()}% • Accuracy ${submitted.accuracy.roundToInt()}%"
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = ext.textMuted
                             )
@@ -234,9 +246,9 @@ fun CbtExamRunnerScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceEvenly
                             ) {
-                                StatusPill("Correct: ${submitted.correctCount}", ext.successSoft, ext.success)
-                                StatusPill("Wrong: ${submitted.wrongCount}", ext.dangerSoft, ext.danger)
-                                StatusPill("Skipped: ${submitted.unattemptedCount}", ext.cardBorder, ext.textMuted)
+                                StatusPill((if (s.isHindi) "सही: " else "Correct: ") + "${submitted.correctCount}", ext.successSoft, ext.success)
+                                StatusPill((if (s.isHindi) "गलत: " else "Wrong: ") + "${submitted.wrongCount}", ext.dangerSoft, ext.danger)
+                                StatusPill((if (s.isHindi) "छोड़े: " else "Skipped: ") + "${submitted.unattemptedCount}", ext.cardBorder, ext.textMuted)
                             }
                             if (test.questions.isNotEmpty()) {
                                 OutlinedButton(
@@ -436,8 +448,13 @@ fun CbtExamRunnerScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Q.${state.currentQuestionIndex + 1}/${state.questions.size} • Ans: ${state.selectedAnswers.size}" +
-                                    if (state.tabSwitches > 0) " • Switches: ${state.tabSwitches}" else "",
+                                text = if (s.isHindi) {
+                                    "प्र.${state.currentQuestionIndex + 1}/${state.questions.size} • उत्तर: ${state.selectedAnswers.size}" +
+                                        if (state.tabSwitches > 0) " • स्विच: ${state.tabSwitches}" else ""
+                                } else {
+                                    "Q.${state.currentQuestionIndex + 1}/${state.questions.size} • Ans: ${state.selectedAnswers.size}" +
+                                        if (state.tabSwitches > 0) " • Switches: ${state.tabSwitches}" else ""
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (state.tabSwitches > 0) ext.danger else ext.textMuted
                             )
@@ -681,7 +698,11 @@ fun CbtExamRunnerScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Question ${state.currentQuestionIndex + 1} of ${state.questions.size}",
+                            text = if (s.isHindi) {
+                                "प्रश्न ${state.currentQuestionIndex + 1} / ${state.questions.size}"
+                            } else {
+                                "Question ${state.currentQuestionIndex + 1} of ${state.questions.size}"
+                            },
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
@@ -701,15 +722,42 @@ fun CbtExamRunnerScreen(
                     )
                     if (currentQuestion.imageUrl.startsWith("http")) {
                         Spacer(Modifier.height(8.dp))
-                        AsyncImage(
-                            model = currentQuestion.imageUrl,
-                            contentDescription = "Question figure",
-                            contentScale = ContentScale.Fit,
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(150.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                        )
+                                .clickable { zoomQuestionImageUrl = currentQuestion.imageUrl }
+                                .testTag("cbt_question_image")
+                        ) {
+                            AsyncImage(
+                                model = currentQuestion.imageUrl,
+                                contentDescription = "Question figure",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(160.dp)
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color.Black.copy(alpha = 0.6f),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(Icons.Rounded.ZoomIn, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                                    Text(
+                                        text = if (s.isHindi) "ज़ूम करें" else "Tap to zoom",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -783,15 +831,15 @@ fun CbtExamRunnerScreen(
                 Text(s.questionPalette, style = MaterialTheme.typography.titleMedium, color = ext.textPrimary)
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    PaletteLegendItem("Answered (${counts[QuestionVisitState.ANSWERED] ?: 0})", EmeraldSuccess)
-                    PaletteLegendItem("Not Answered (${counts[QuestionVisitState.NOT_ANSWERED] ?: 0})", CrimsonDanger)
+                    PaletteLegendItem((if (s.isHindi) "उत्तर दिया" else "Answered") + " (${counts[QuestionVisitState.ANSWERED] ?: 0})", EmeraldSuccess)
+                    PaletteLegendItem((if (s.isHindi) "अनुत्तरित" else "Not Answered") + " (${counts[QuestionVisitState.NOT_ANSWERED] ?: 0})", CrimsonDanger)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    PaletteLegendItem("Not Visited (${counts[QuestionVisitState.NOT_VISITED] ?: 0})", Color(0xFF94A3B8))
-                    PaletteLegendItem("Marked (${counts[QuestionVisitState.MARKED_FOR_REVIEW] ?: 0})", AcademicViolet)
+                    PaletteLegendItem((if (s.isHindi) "नहीं देखा" else "Not Visited") + " (${counts[QuestionVisitState.NOT_VISITED] ?: 0})", Color(0xFF94A3B8))
+                    PaletteLegendItem((if (s.isHindi) "समीक्षा" else "Marked") + " (${counts[QuestionVisitState.MARKED_FOR_REVIEW] ?: 0})", AcademicViolet)
                 }
                 PaletteLegendItem(
-                    "Answered & Marked (${counts[QuestionVisitState.ANSWERED_AND_MARKED] ?: 0})",
+                    (if (s.isHindi) "उत्तर सहित समीक्षा" else "Answered & Marked") + " (${counts[QuestionVisitState.ANSWERED_AND_MARKED] ?: 0})",
                     AcademicViolet,
                     hasGreenDot = true
                 )
@@ -861,10 +909,15 @@ fun CbtExamRunnerScreen(
             title = { Text(if (s.isHindi) "परीक्षा सबमिट करें?" else "Submit CBT Test?") },
             text = {
                 Text(
-                    "Answered: ${state.selectedAnswers.size} / ${state.questions.size}\n" +
-                        "Unattempted: ${state.questions.size - state.selectedAnswers.size}\n\n" +
-                        if (s.isHindi) "सबमिट करने के बाद उत्तर बदले नहीं जा सकेंगे।"
-                        else "Once submitted, you cannot change your answers."
+                    if (s.isHindi) {
+                        "उत्तर दिए: ${state.selectedAnswers.size} / ${state.questions.size}\n" +
+                            "अनुत्तरित: ${state.questions.size - state.selectedAnswers.size}\n\n" +
+                            "सबमिट करने के बाद उत्तर बदले नहीं जा सकेंगे।"
+                    } else {
+                        "Answered: ${state.selectedAnswers.size} / ${state.questions.size}\n" +
+                            "Unattempted: ${state.questions.size - state.selectedAnswers.size}\n\n" +
+                            "Once submitted, you cannot change your answers."
+                    }
                 )
             },
             confirmButton = {
@@ -884,6 +937,14 @@ fun CbtExamRunnerScreen(
             }
         )
     }
+
+    zoomQuestionImageUrl?.let { imgUrl ->
+        ZoomableImageDialog(
+            imageUrl = imgUrl,
+            title = if (s.isHindi) "प्रश्न आकृति ${state.currentQuestionIndex + 1}" else "Question ${state.currentQuestionIndex + 1} Figure",
+            onDismiss = { zoomQuestionImageUrl = null }
+        )
+    }
 }
 
 @Composable
@@ -892,6 +953,7 @@ private fun CbtErrorBanner(
     onRetry: (() -> Unit)? = null
 ) {
     val ext = LocalYouNexColors.current
+    val s = LocalStrings.current
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = ext.dangerSoft,
@@ -907,7 +969,12 @@ private fun CbtErrorBanner(
             Text(message, style = MaterialTheme.typography.bodySmall, color = ext.danger, modifier = Modifier.weight(1f))
             if (onRetry != null) {
                 TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text("Retry", style = MaterialTheme.typography.labelSmall, color = ext.danger, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (s.isHindi) "पुनः प्रयास" else "Retry",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ext.danger,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

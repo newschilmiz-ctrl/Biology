@@ -14,13 +14,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FactCheck
@@ -28,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.EditCalendar
 import androidx.compose.material.icons.rounded.Key
@@ -36,6 +40,7 @@ import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -69,8 +74,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import com.example.data.model.StudentPortalSnapshot
 import com.example.ui.components.EmptyStateCard
@@ -141,7 +149,7 @@ fun ProfileScreen(
                                 iconTint = EmeraldSuccess,
                                 iconBg = ext.successSoft,
                                 title = s.myAttendance,
-                                subtitle = "${snapshot.attendancePercent}% (${snapshot.attendance.size} records)",
+                                subtitle = "${snapshot.attendancePercent}% (${snapshot.attendance.size} " + (if (s.isHindi) "रिकॉर्ड)" else "records)"),
                                 onClick = { subSection = ProfileSubSection.ATTENDANCE },
                                 testTag = "profile_menu_attendance"
                             )
@@ -151,7 +159,11 @@ fun ProfileScreen(
                                 iconTint = if (snapshot.dueFee > 0) CrimsonDanger else MaterialTheme.colorScheme.primary,
                                 iconBg = if (snapshot.dueFee > 0) ext.dangerSoft else ext.primarySoft,
                                 title = s.feesAndReceipts,
-                                subtitle = "Paid ₹${snapshot.student.paidFee.roundToInt()} • Due ₹${snapshot.dueFee.roundToInt()}",
+                                subtitle = if (s.isHindi) {
+                                    "जमा ₹${snapshot.student.paidFee.roundToInt()} • बकाया ₹${snapshot.dueFee.roundToInt()}"
+                                } else {
+                                    "Paid ₹${snapshot.student.paidFee.roundToInt()} • Due ₹${snapshot.dueFee.roundToInt()}"
+                                },
                                 onClick = { subSection = ProfileSubSection.FEES },
                                 testTag = "profile_menu_fees"
                             )
@@ -161,7 +173,7 @@ fun ProfileScreen(
                                 iconTint = ext.secondaryAccent,
                                 iconBg = ext.secondarySoft,
                                 title = s.classTimetable,
-                                subtitle = "${snapshot.timetable.size} scheduled slots",
+                                subtitle = "${snapshot.timetable.size} " + (if (s.isHindi) "निर्धारित कक्षाएं" else "scheduled slots"),
                                 onClick = { subSection = ProfileSubSection.TIMETABLE },
                                 testTag = "profile_menu_timetable"
                             )
@@ -226,7 +238,11 @@ fun ProfileScreen(
                                 iconTint = MaterialTheme.colorScheme.primary,
                                 iconBg = ext.primarySoft,
                                 title = s.changePasswordLabel,
-                                subtitle = if (snapshot.student.passwordHash.isBlank()) "Password not set yet" else "PBKDF2 protected",
+                                subtitle = if (snapshot.student.passwordHash.isBlank()) {
+                                    if (s.isHindi) "पासवर्ड अभी सेट नहीं है" else "Password not set yet"
+                                } else {
+                                    if (s.isHindi) "सुरक्षित पासवर्ड सेट है" else "PBKDF2 protected"
+                                },
                                 onClick = onOpenSetPassword,
                                 testTag = "profile_change_password"
                             )
@@ -318,14 +334,16 @@ fun DigitalQrIdCard(
     modifier: Modifier = Modifier
 ) {
     val ext = LocalYouNexColors.current
+    val s = LocalStrings.current
     val me = snapshot.student
     val inst = snapshot.tenantMeta
+    var showLargeQr by remember { mutableStateOf(false) }
 
     val qrPayload = remember(inst.id, me.id, me.displayRoll, me.name, me.batch) {
         QrAndPdfUtils.buildGateQrPayload(snapshot)
     }
     val qrBitmap = remember(qrPayload) {
-        QrAndPdfUtils.generateQrBitmap(qrPayload, 360)
+        QrAndPdfUtils.generateQrBitmap(qrPayload, 520)
     }
 
     Surface(
@@ -430,20 +448,94 @@ fun DigitalQrIdCard(
                 }
 
                 Spacer(Modifier.width(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color.White,
-                    border = BorderStroke(1.dp, Color(0xFFE2E8F0))
-                ) {
-                    if (qrBitmap != null) {
-                        Image(
-                            bitmap = qrBitmap.asImageBitmap(),
-                            contentDescription = "Student Gate QR Code",
-                            modifier = Modifier
-                                .size(92.dp)
-                                .padding(4.dp)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color.White,
+                        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { if (qrBitmap != null) showLargeQr = true }
+                            .testTag("qr_id_enlarge_trigger")
+                    ) {
+                        if (qrBitmap != null) {
+                            Image(
+                                bitmap = qrBitmap.asImageBitmap(),
+                                contentDescription = "Tap to enlarge Student Gate QR Code",
+                                modifier = Modifier
+                                    .size(92.dp)
+                                    .padding(4.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(Icons.Rounded.ZoomIn, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(11.dp))
+                        Text(
+                            text = if (s.isHindi) "बड़ा करें" else "Tap QR",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
+                }
+            }
+        }
+    }
+
+    if (showLargeQr && qrBitmap != null) {
+        Dialog(onDismissRequest = { showLargeQr = false }) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color.White,
+                shadowElevation = 8.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = inst.name.ifBlank { "You Nex Student" },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color(0xFF0F172A),
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${me.name.ifBlank { "Student" }} • Roll: ${me.displayRoll}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF475569)
+                            )
+                        }
+                        IconButton(onClick = { showLargeQr = false }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color(0xFF0F172A))
+                        }
+                    }
+                    Image(
+                        bitmap = qrBitmap.asImageBitmap(),
+                        contentDescription = "Large Student Gate QR Code",
+                        modifier = Modifier
+                            .size(250.dp)
+                            .padding(4.dp)
+                    )
+                    Text(
+                        text = if (s.isHindi) "गेट अटेंडेंस स्कैनर के सामने दिखाएं" else "Show this QR code at the coaching gate scanner",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF64748B),
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         }
@@ -525,15 +617,20 @@ private fun AttendanceDetailView(
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
-                    }
-                    Text(s.myAttendance, style = MaterialTheme.typography.titleMedium, color = ext.textPrimary)
+                IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                 }
+                Text(
+                    text = s.myAttendance,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = ext.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(6.dp))
                 OutlinedButton(
                     onClick = { showCorrectionSheet = true },
                     shape = RoundedCornerShape(8.dp),
@@ -542,7 +639,11 @@ private fun AttendanceDetailView(
                 ) {
                     Icon(Icons.Rounded.EditCalendar, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(s.requestCorrection, style = MaterialTheme.typography.labelSmall)
+                    Text(
+                        text = if (s.isHindi) "सुधार" else "Correct",
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -557,19 +658,20 @@ private fun AttendanceDetailView(
                     AccuracyRingChart(
                         percentage = pct.toFloat(),
                         ringColor = if (pct < 75 && snapshot.attendance.isNotEmpty()) CrimsonDanger else EmeraldSuccess,
-                        size = 54.dp
+                        size = 56.dp,
+                        label = if (s.isHindi) "उप." else "Att"
                     )
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("$presentCount", style = MaterialTheme.typography.titleLarge, color = ext.success, fontWeight = FontWeight.Bold)
-                        Text("Present", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        Text(if (s.isHindi) "उपस्थित" else "Present", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("$absentCount", style = MaterialTheme.typography.titleLarge, color = ext.danger, fontWeight = FontWeight.Bold)
-                        Text("Absent", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        Text(if (s.isHindi) "अनु." else "Absent", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("${snapshot.attendance.size}", style = MaterialTheme.typography.titleLarge, color = ext.textPrimary, fontWeight = FontWeight.Bold)
-                        Text("Total", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
+                        Text(if (s.isHindi) "कुल" else "Total", style = MaterialTheme.typography.labelSmall, color = ext.textMuted)
                     }
                 }
             }
@@ -625,6 +727,8 @@ private fun AttendanceDetailView(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -698,16 +802,16 @@ private fun FeesLedgerDetailView(
 
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FeeSummaryTile("Net Fee", "₹${me.netFee.roundToInt()}", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
-                FeeSummaryTile("Paid", "₹${me.paidFee.roundToInt()}", ext.success, Modifier.weight(1f))
-                FeeSummaryTile("Due", "₹${snapshot.dueFee.roundToInt()}", if (snapshot.dueFee > 0) ext.danger else ext.success, Modifier.weight(1f))
+                FeeSummaryTile(if (s.isHindi) "कुल फीस" else "Net Fee", "₹${me.netFee.roundToInt()}", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                FeeSummaryTile(if (s.isHindi) "जमा" else "Paid", "₹${me.paidFee.roundToInt()}", ext.success, Modifier.weight(1f))
+                FeeSummaryTile(if (s.isHindi) "बकाया" else "Due", "₹${snapshot.dueFee.roundToInt()}", if (snapshot.dueFee > 0) ext.danger else ext.success, Modifier.weight(1f))
             }
         }
 
         if (me.discount > 0) {
             item {
                 StatusPill(
-                    text = "Discount Applied: ₹${me.discount.roundToInt()}",
+                    text = (if (s.isHindi) "छूट लागू: " else "Discount Applied: ") + "₹${me.discount.roundToInt()}",
                     containerColor = ext.secondarySoft,
                     contentColor = ext.secondaryAccent
                 )

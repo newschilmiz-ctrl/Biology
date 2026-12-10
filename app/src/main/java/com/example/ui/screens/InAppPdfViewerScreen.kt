@@ -10,6 +10,11 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,6 +58,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,14 +69,17 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import com.example.data.security.CryptoUtils
+import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.LocalYouNexColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -101,6 +110,7 @@ fun InAppPdfViewerScreen(
     onClose: () -> Unit
 ) {
     val ext = LocalYouNexColors.current
+    val s = LocalStrings.current
     val context = LocalContext.current
 
     BackHandler { onClose() }
@@ -109,6 +119,7 @@ fun InAppPdfViewerScreen(
     var reloadKey by remember { mutableIntStateOf(0) }
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var viewportSize by remember { mutableStateOf(IntSize.Zero) }
     val listState = rememberLazyListState()
 
     val currentPageIndex by remember {
@@ -164,6 +175,7 @@ fun InAppPdfViewerScreen(
                         FileOutputStream(outFile).use { output ->
                             val buf = ByteArray(16 * 1024)
                             var copied = 0L
+                            var lastReportedProgress = 0.15f
                             while (true) {
                                 val read = input.read(buf)
                                 if (read < 0) break
@@ -171,7 +183,12 @@ fun InAppPdfViewerScreen(
                                 copied += read
                                 if (totalBytes > 0) {
                                     val p = (copied.toFloat() / totalBytes.toFloat()).coerceIn(0.15f, 0.95f)
-                                    loadState = PdfLoadState.Loading(p)
+                                    if (p - lastReportedProgress >= 0.05f) {
+                                        lastReportedProgress = p
+                                        withContext(Dispatchers.Main) {
+                                            loadState = PdfLoadState.Loading(p)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -244,10 +261,10 @@ fun InAppPdfViewerScreen(
                     )
                     val sub = when (val st = loadState) {
                         is PdfLoadState.ReadyPdf -> {
-                            val pageInfo = "Page $currentPageIndex / ${st.pageCount}"
+                            val pageInfo = if (s.isHindi) "पृष्ठ $currentPageIndex / ${st.pageCount}" else "Page $currentPageIndex / ${st.pageCount}"
                             if (target.subtitle.isNotBlank()) "${target.subtitle} • $pageInfo" else pageInfo
                         }
-                        else -> target.subtitle.ifBlank { "In-App Reader" }
+                        else -> target.subtitle.ifBlank { if (s.isHindi) "इन-ऐप रीडर" else "In-App Reader" }
                     }
                     Text(
                         text = sub,
@@ -258,10 +275,34 @@ fun InAppPdfViewerScreen(
                     )
                 }
                 if (loadState is PdfLoadState.ReadyPdf || loadState is PdfLoadState.ReadyImage) {
+                    if (zoomScale > 1.05f) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = ext.primarySoft,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable {
+                                    zoomScale = 1f
+                                    panOffset = Offset.Zero
+                                }
+                                .testTag("pdf_zoom_reset")
+                        ) {
+                            Text(
+                                text = "1x",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = {
                             zoomScale = (zoomScale - 0.4f).coerceAtLeast(1f)
-                            if (zoomScale == 1f) panOffset = Offset.Zero
+                            if (zoomScale <= 1.02f) {
+                                zoomScale = 1f
+                                panOffset = Offset.Zero
+                            }
                         },
                         modifier = Modifier.size(38.dp)
                     ) {
@@ -284,7 +325,12 @@ fun InAppPdfViewerScreen(
         }
 
         // Viewer Body
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .onSizeChanged { viewportSize = it }
+        ) {
             when (val st = loadState) {
                 is PdfLoadState.Loading -> {
                     Column(
@@ -293,7 +339,11 @@ fun InAppPdfViewerScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(36.dp), strokeWidth = 3.dp)
-                        Text("Opening PDF in app...", style = MaterialTheme.typography.bodyMedium, color = ext.textPrimary)
+                        Text(
+                            text = if (s.isHindi) "ऐप में PDF खुल रहा है..." else "Opening PDF in app...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ext.textPrimary
+                        )
                         if (st.progress > 0f) {
                             LinearProgressIndicator(
                                 progress = { st.progress },
@@ -312,7 +362,16 @@ fun InAppPdfViewerScreen(
                         onTransform = { zoom, pan ->
                             val nextScale = (zoomScale * zoom).coerceIn(1f, 3.5f)
                             zoomScale = nextScale
-                            panOffset = if (nextScale > 1.05f) panOffset + pan else Offset.Zero
+                            if (nextScale <= 1.05f) {
+                                panOffset = Offset.Zero
+                            } else {
+                                val maxX = (viewportSize.width * (nextScale - 1f)) / 2f
+                                val maxY = (viewportSize.height * (nextScale - 1f)) / 2f
+                                panOffset = Offset(
+                                    x = (panOffset.x + pan.x).coerceIn(-maxX, maxX),
+                                    y = (panOffset.y + pan.y).coerceIn(-maxY, maxY)
+                                )
+                            }
                         },
                         listState = listState
                     )
@@ -325,8 +384,18 @@ fun InAppPdfViewerScreen(
                             .background(Color.Black)
                             .pointerInput(Unit) {
                                 detectTransformGestures { _, pan, zoom, _ ->
-                                    zoomScale = (zoomScale * zoom).coerceIn(1f, 4f)
-                                    panOffset = if (zoomScale > 1.05f) panOffset + pan else Offset.Zero
+                                    val nextScale = (zoomScale * zoom).coerceIn(1f, 4f)
+                                    zoomScale = nextScale
+                                    if (nextScale <= 1.05f) {
+                                        panOffset = Offset.Zero
+                                    } else {
+                                        val maxX = (viewportSize.width * (nextScale - 1f)) / 2f
+                                        val maxY = (viewportSize.height * (nextScale - 1f)) / 2f
+                                        panOffset = Offset(
+                                            x = (panOffset.x + pan.x).coerceIn(-maxX, maxX),
+                                            y = (panOffset.y + pan.y).coerceIn(-maxY, maxY)
+                                        )
+                                    }
                                 }
                             },
                         contentAlignment = Alignment.Center
@@ -375,7 +444,7 @@ fun InAppPdfViewerScreen(
                         Button(onClick = { reloadKey++ }, shape = RoundedCornerShape(10.dp)) {
                             Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Retry")
+                            Text(if (s.isHindi) "पुनः प्रयास करें" else "Retry")
                         }
                     }
                 }
@@ -410,16 +479,36 @@ private fun PdfPagesCanvasList(
     }
 
     val renderMutex = remember { Any() }
+    val latestZoom by rememberUpdatedState(zoomScale)
+    val latestOnTransform by rememberUpdatedState(onTransform)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(if (ext.isDark) Color(0xFF0F172A) else Color(0xFFE2E8F0))
             .pointerInput(Unit) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    if (zoom != 1f || zoomScale > 1.05f) {
-                        onTransform(zoom, pan)
-                    }
+                // Only intercept multi-finger pinch gestures (or horizontal pan while zoomed),
+                // keeping single-finger vertical scrolling 100% smooth for LazyColumn.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        val pressedCount = event.changes.count { it.pressed }
+                        if (pressedCount >= 2) {
+                            val zoomChange = event.calculateZoom()
+                            val panChange = event.calculatePan()
+                            if (zoomChange != 1f || panChange != Offset.Zero) {
+                                latestOnTransform(zoomChange, panChange)
+                                event.changes.forEach { it.consume() }
+                            }
+                        } else if (latestZoom > 1.05f && pressedCount == 1) {
+                            val panChange = event.calculatePan()
+                            if (kotlin.math.abs(panChange.x) > kotlin.math.abs(panChange.y)) {
+                                latestOnTransform(1f, Offset(panChange.x, 0f))
+                                event.changes.forEach { it.consume() }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
                 }
             }
     ) {

@@ -27,6 +27,7 @@ class SessionStore(private val context: Context) {
         val TENANT_ID = stringPreferencesKey("enc_tenant_id")
         val STUDENT_ID = stringPreferencesKey("enc_student_id")
         val EMAIL = stringPreferencesKey("enc_email")
+        val LAST_EMAIL = stringPreferencesKey("enc_last_email")
         val LANG = stringPreferencesKey("pref_lang")
         val DARK_THEME = booleanPreferencesKey("pref_dark_theme")
     }
@@ -45,11 +46,22 @@ class SessionStore(private val context: Context) {
 
     suspend fun getCurrentSession(): SessionData = sessionFlow.first()
 
+    suspend fun getLastEmail(): String {
+        val prefs = context.sessionDataStore.data
+            .catch { emit(androidx.datastore.preferences.core.emptyPreferences()) }
+            .first()
+        return decrypt(prefs[Keys.LAST_EMAIL]).ifBlank { decrypt(prefs[Keys.EMAIL]) }
+    }
+
     suspend fun saveLoginSession(tenantId: String, studentId: String, email: String) {
+        val encryptedEmail = encrypt(email)
         context.sessionDataStore.edit { prefs ->
             prefs[Keys.TENANT_ID] = encrypt(tenantId)
             prefs[Keys.STUDENT_ID] = encrypt(studentId)
-            prefs[Keys.EMAIL] = encrypt(email)
+            prefs[Keys.EMAIL] = encryptedEmail
+            if (email.isNotBlank()) {
+                prefs[Keys.LAST_EMAIL] = encryptedEmail
+            }
         }
     }
 

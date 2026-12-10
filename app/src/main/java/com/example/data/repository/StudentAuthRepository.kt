@@ -13,8 +13,10 @@ import com.example.data.session.SessionStore
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.FirebaseDatabase
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -35,7 +37,10 @@ sealed interface AuthLoginResult {
     ) : AuthLoginResult
 
     data class MultipleInstitutesFound(val matches: List<InstituteMatch>) : AuthLoginResult
-    data class Error(val message: String) : AuthLoginResult
+    data class Error(
+        val message: String,
+        val suggestOtpLogin: Boolean = false
+    ) : AuthLoginResult
 }
 
 class StudentAuthRepository(
@@ -57,9 +62,12 @@ class StudentAuthRepository(
         val entriesSnap = runCatching {
             saasRoot.child("authDirectory").child(hash).child("entries").awaitOnce()
         }.getOrElse { err ->
-            return@withContext DirectoryLookupResult.Error(
+            val msg = if (err is TimeoutCancellationException) {
+                "Internet slow ya offline hai. Kripya network check karke dobara koshish karein."
+            } else {
                 "Server se connect nahi ho paya: ${err.localizedMessage ?: "Network error"}"
-            )
+            }
+            return@withContext DirectoryLookupResult.Error(msg)
         }
 
         val matches = mutableListOf<InstituteMatch>()
@@ -130,18 +138,27 @@ class StudentAuthRepository(
 
         val validation = validateCoachingAndStudent(match.tenantId, match.accountId, cleanEmail)
         val (tenantMeta, student) = validation.getOrElse { err ->
-            return@withContext AuthLoginResult.Error(err.message ?: "Account validation failed.")
+            val msg = if (err is TimeoutCancellationException) {
+                "Internet slow ya offline hai. Kripya network check karke dobara koshish karein."
+            } else {
+                err.message ?: "Account validation failed."
+            }
+            return@withContext AuthLoginResult.Error(msg)
         }
 
         if (student.passwordHash.isBlank()) {
             return@withContext AuthLoginResult.Error(
-                "Aapka Password abhi set nahi hai. Kripya 'Email OTP' se login karein aur apna naya Password set karein."
+                message = "Aapka Password abhi set nahi hai. Email OTP se 1-tap login karein aur apna naya Password set karein.",
+                suggestOtpLogin = true
             )
         }
 
         val verified = CryptoUtils.verifyPbkdf2Password(password, student.passwordHash)
         if (!verified) {
-            return@withContext AuthLoginResult.Error("Galat Password. Kripya dobara check karein ya Email OTP se login karein.")
+            return@withContext AuthLoginResult.Error(
+                message = "Galat Password. Dobara check karein ya Email OTP se turant login karein.",
+                suggestOtpLogin = true
+            )
         }
 
         sessionStore.saveLoginSession(
@@ -181,8 +198,13 @@ class StudentAuthRepository(
 
         val validation = validateCoachingAndStudent(match.tenantId, match.accountId, cleanEmail)
         val (tenantMeta, _) = validation.getOrElse { err ->
+            val msg = if (err is TimeoutCancellationException) {
+                "Internet slow ya offline hai. Kripya network check karke dobara koshish karein."
+            } else {
+                err.message ?: "Account validation failed."
+            }
             return@withContext Pair(
-                OtpSendResult(ok = false, error = err.message ?: "Account validation failed."),
+                OtpSendResult(ok = false, error = msg),
                 null
             )
         }
@@ -326,16 +348,21 @@ class StudentAuthRepository(
     }
 }
 
-suspend fun com.google.firebase.database.Query.awaitOnce(): DataSnapshot =
-    suspendCancellableCoroutine { cont ->
-        get().addOnSuccessListener { snapshot ->
-            if (cont.isActive) cont.resume(snapshot)
-        }.addOnFailureListener { exc ->
-            if (cont.isActive) cont.resumeWithException(exc)
+suspend fun com.google.firebase.database.Query.awaitOnce(timeoutMs: Long = 12_000L): DataSnapshot =
+    withTimeout(timeoutMs) {
+        suspendCancellableCoroutine { cont ->
+            get().addOnSuccessListener { snapshot ->
+                if (cont.isActive) cont.resume(snapshot)
+            }.addOnFailureListener { exc ->
+                if (cont.isActive) cont.resumeWithException(exc)
+            }
         }
     }
 
-suspend fun com.google.firebase.database.DatabaseReference.setValueAwait(value: Any?): Unit =
+suspend fun com.google.firebase.database.DatabaseReference.setValueAwait(
+    value: Any?,
+    timeoutMs: Long = 15_000L
+): Unit = withTimeout(timeoutMs) {
     suspendCancellableCoroutine { cont ->
         setValue(value).addOnSuccessListener {
             if (cont.isActive) cont.resume(Unit)
@@ -343,13 +370,17 @@ suspend fun com.google.firebase.database.DatabaseReference.setValueAwait(value: 
             if (cont.isActive) cont.resumeWithException(exc)
         }
     }
+}
 
 suspend fun com.google.firebase.database.DatabaseReference.updateChildrenAwait(
-    updates: Map<String, Any?>
-): Unit = suspendCancellableCoroutine { cont ->
-    updateChildren(updates).addOnSuccessListener {
-        if (cont.isActive) cont.resume(Unit)
-    }.addOnFailureListener { exc ->
-        if (cont.isActive) cont.resumeWithException(exc)
+    updates: Map<String, Any?>,
+    timeoutMs: Long = 15_000L
+): Unit = withTimeout(timeoutMs) {
+    suspendCancellableCoroutine { cont ->
+        updateChildren(updates).addOnSuccessListener {
+            if (cont.isActive) cont.resume(Unit)
+        }.addOnFailureListener { exc ->
+            if (cont.isActive) cont.resumeWithException(exc)
+        }
     }
 }

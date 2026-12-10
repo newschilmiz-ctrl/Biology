@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.model.ExamAttempt
 import com.example.data.model.ExamPhase
 import com.example.data.model.ExamResultEntry
@@ -383,13 +384,14 @@ fun AccuracyRingChart(
     percentage: Float,
     ringColor: Color,
     size: Dp = 56.dp,
+    label: String? = null,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalYouNexColors.current
     val track = ext.cardBorder
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokeWidth = 6.dp.toPx()
+            val strokeWidth = 5.5.dp.toPx()
             drawArc(
                 color = track,
                 startAngle = -90f,
@@ -405,12 +407,25 @@ fun AccuracyRingChart(
                 style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
             )
         }
-        Text(
-            text = "${percentage.roundToInt()}%",
-            style = MaterialTheme.typography.labelMedium,
-            color = ext.textPrimary,
-            fontWeight = FontWeight.ExtraBold
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "${percentage.roundToInt()}%",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = if (label != null) 11.5.sp else 12.sp,
+                    lineHeight = 13.sp
+                ),
+                color = ext.textPrimary,
+                fontWeight = FontWeight.ExtraBold
+            )
+            if (!label.isNullOrBlank()) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, lineHeight = 10.sp),
+                    color = ext.textMuted,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
@@ -431,7 +446,8 @@ private fun PublishedResultCard(
             AccuracyRingChart(
                 percentage = result.accuracy.toFloat(),
                 ringColor = EmeraldSuccess,
-                size = 54.dp
+                size = 56.dp,
+                label = if (s.isHindi) "सटीकता" else "Acc"
             )
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -442,15 +458,17 @@ private fun PublishedResultCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val scorePrefix = if (s.isHindi) "स्कोर" else "Score"
                 Text(
-                    text = "Score: ${"%.1f".format(result.score)} / ${result.totalMarks.roundToInt()} (${result.percentage.roundToInt()}%)",
+                    text = "$scorePrefix: ${"%.1f".format(result.score)} / ${result.totalMarks.roundToInt()} (${result.percentage.roundToInt()}%)",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     if (result.rank > 0) {
-                        StatusPill("Rank #${result.rank}", ext.secondarySoft, ext.secondaryAccent)
+                        val rankTxt = if (s.isHindi) "रैंक #${result.rank}" else "Rank #${result.rank}"
+                        StatusPill(rankTxt, ext.secondarySoft, ext.secondaryAccent)
                     }
                     StatusPill("✓ ${result.correctCount}", ext.successSoft, ext.success)
                     StatusPill("✕ ${result.wrongCount}", ext.dangerSoft, ext.danger)
@@ -505,16 +523,22 @@ fun SolutionReviewSheetContent(
             val q = test.questions[idx]
             val chosen = attempt.answers[q.id]
             val isCorrect = chosen != null && chosen == q.correctIndex
+            val displayOptions = if (s.isHindi && q.optionsHi.size == q.options.size) q.optionsHi else q.options
             YouNexCard(modifier = Modifier.fillMaxWidth(), contentPadding = 10.dp) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Q.${idx + 1}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (s.isHindi) "प्रश्न ${idx + 1}" else "Q.${idx + 1}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
                     val (lbl, bg, fg) = when {
-                        chosen == null -> Triple("Skipped", ext.cardBorder, ext.textMuted)
-                        isCorrect -> Triple("Correct", ext.successSoft, ext.success)
-                        else -> Triple("Incorrect", ext.dangerSoft, ext.danger)
+                        chosen == null -> Triple(if (s.isHindi) "छोड़ा" else "Skipped", ext.cardBorder, ext.textMuted)
+                        isCorrect -> Triple(if (s.isHindi) "सही" else "Correct", ext.successSoft, ext.success)
+                        else -> Triple(if (s.isHindi) "गलत" else "Incorrect", ext.dangerSoft, ext.danger)
                     }
                     StatusPill(lbl, bg, fg)
                 }
@@ -526,7 +550,7 @@ fun SolutionReviewSheetContent(
                     fontWeight = FontWeight.Medium
                 )
                 Spacer(Modifier.height(6.dp))
-                q.options.forEachIndexed { optIdx, optText ->
+                displayOptions.forEachIndexed { optIdx, optText ->
                     val isRightOpt = optIdx == q.correctIndex
                     val isChosenOpt = optIdx == chosen
                     val bg = when {
@@ -551,7 +575,7 @@ fun SolutionReviewSheetContent(
                 if (q.explanation.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Explanation: ${q.explanation}",
+                        text = (if (s.isHindi) "व्याख्या: " else "Explanation: ") + q.explanation,
                         style = MaterialTheme.typography.labelSmall,
                         color = ext.textMuted
                     )

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,6 +22,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bookmark
@@ -55,11 +59,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -540,6 +548,7 @@ private fun CompactSearchField(
     modifier: Modifier = Modifier
 ) {
     val ext = LocalYouNexColors.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     Surface(
         modifier = modifier.fillMaxWidth().height(38.dp),
         shape = RoundedCornerShape(10.dp),
@@ -571,6 +580,8 @@ private fun CompactSearchField(
                     value = value,
                     onValueChange = onValueChange,
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { keyboardController?.hide() }),
                     textStyle = MaterialTheme.typography.bodySmall.copy(
                         color = ext.textPrimary,
                         fontSize = 13.sp
@@ -585,7 +596,7 @@ private fun CompactSearchField(
                     contentDescription = "Clear search",
                     tint = ext.textMuted,
                     modifier = Modifier
-                        .size(18.dp)
+                        .size(20.dp)
                         .clip(RoundedCornerShape(4.dp))
                         .clickable { onValueChange("") }
                 )
@@ -674,10 +685,15 @@ private fun MaterialNoteCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    StatusPill(material.subject, ext.primarySoft, MaterialTheme.colorScheme.primary)
+                    StatusPill(
+                        text = material.subject,
+                        containerColor = ext.primarySoft,
+                        contentColor = MaterialTheme.colorScheme.primary
+                    )
                     val meta = listOf(material.chapter, material.createdAt)
                         .filter { it.isNotBlank() }
                         .joinToString(" • ")
@@ -687,42 +703,56 @@ private fun MaterialNoteCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = ext.textMuted,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
             }
 
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(6.dp))
 
-            // Download Note Icon Button
-            IconButton(
-                onClick = onDownload,
+            // Download Note Icon Button (distinct soft background & comfortable spacing)
+            Surface(
+                shape = RoundedCornerShape(9.dp),
+                color = ext.primarySoft,
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .clickable(onClick = onDownload)
                     .testTag("download_material_${material.id}")
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Download,
-                    contentDescription = "Download Note",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = "Download Note",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
             }
 
+            Spacer(Modifier.width(6.dp))
+
             // Bookmark Icon Button
-            IconButton(
-                onClick = onToggleBookmark,
+            Surface(
+                shape = RoundedCornerShape(9.dp),
+                color = if (isBookmarked) ext.warningSoft else Color.Transparent,
+                border = if (isBookmarked) null else BorderStroke(1.dp, ext.cardBorder),
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .clickable(onClick = onToggleBookmark)
                     .testTag("bookmark_material_${material.id}")
             ) {
-                Icon(
-                    imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                    contentDescription = "Bookmark",
-                    tint = if (isBookmarked) ext.warning else ext.textMuted,
-                    modifier = Modifier.size(19.dp)
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                        contentDescription = "Bookmark",
+                        tint = if (isBookmarked) ext.warning else ext.textMuted,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
             }
         }
     }
@@ -736,6 +766,9 @@ private fun AddStudyGoalBottomSheet(
 ) {
     val ext = LocalYouNexColors.current
     val s = LocalStrings.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val taskFocus = remember { FocusRequester() }
+    val dateFocus = remember { FocusRequester() }
     var subject by remember { mutableStateOf("") }
     var task by remember { mutableStateOf("") }
     var targetDate by remember { mutableStateOf("") }
@@ -744,6 +777,8 @@ private fun AddStudyGoalBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -754,6 +789,8 @@ private fun AddStudyGoalBottomSheet(
                 onValueChange = { subject = it },
                 label = { Text(if (s.isHindi) "विषय (उदा. Maths, Reasoning)" else "Subject (e.g., Maths, Reasoning)") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { taskFocus.requestFocus() }),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth().testTag("goal_subject_input")
             )
@@ -761,19 +798,38 @@ private fun AddStudyGoalBottomSheet(
                 value = task,
                 onValueChange = { task = it },
                 label = { Text(if (s.isHindi) "अध्ययन लक्ष्य" else "Study Target / Task") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { dateFocus.requestFocus() }),
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth().testTag("goal_task_input")
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(taskFocus)
+                    .testTag("goal_task_input")
             )
             OutlinedTextField(
                 value = targetDate,
                 onValueChange = { targetDate = it },
                 label = { Text(if (s.isHindi) "लक्ष्य तिथि (YYYY-MM-DD)" else "Target Date (YYYY-MM-DD)") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        keyboardController?.hide()
+                        if (task.isNotBlank()) onSave(subject, task, targetDate)
+                    }
+                ),
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth().testTag("goal_date_input")
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(dateFocus)
+                    .testTag("goal_date_input")
             )
             Button(
-                onClick = { if (task.isNotBlank()) onSave(subject, task, targetDate) },
+                onClick = {
+                    keyboardController?.hide()
+                    if (task.isNotBlank()) onSave(subject, task, targetDate)
+                },
                 enabled = task.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().height(44.dp).testTag("goal_save_button"),
                 shape = RoundedCornerShape(10.dp)
