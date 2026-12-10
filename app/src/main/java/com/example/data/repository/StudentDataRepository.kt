@@ -9,6 +9,7 @@ import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.DatabaseReference
 import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.ServerValue
 import com.google.firebase.database.ValueEventListener
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,12 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+data class ExamKeyEntry(
+    val correctIndex: Int,
+    val explanation: String = "",
+    val marks: Double? = null
+)
 
 class StudentDataRepository(
     private val database: FirebaseDatabase
@@ -31,11 +38,13 @@ class StudentDataRepository(
     private var currentTenantId: String = ""
     private var currentStudentId: String = ""
 
-    // Raw snapshots cached for re-filtering whenever student's batch updates live
+    // Raw snapshots cached for re-filtering whenever student's batch, keys, or attempts update live
     private var rawTimetable: DataSnapshot? = null
     private var rawMaterials: DataSnapshot? = null
     private var rawHomework: DataSnapshot? = null
     private var rawMcqTests: DataSnapshot? = null
+    private var rawExamKeys: DataSnapshot? = null
+    private var parsedExamKeys: Map<String, Map<Int, SnapshotParsers.ParsedExamKeyItem>> = emptyMap()
     private var rawNotifications: DataSnapshot? = null
     private var rawLessonPlans: DataSnapshot? = null
 
@@ -134,15 +143,21 @@ class StudentDataRepository(
         // 12. MCQ Tests
         attach(tNode.child("mcqTests")) { snap ->
             rawMcqTests = snap
-            _portalState.update { state ->
-                state.copy(mcqTests = SnapshotParsers.parseMcqTests(snap, state.student.batch))
-            }
+            _portalState.update { state -> reparseMcqTests(state) }
+        }
+
+        // 12b. Exam Answer Keys (separate RTDB node used by Coaching Admin Panel; merged into UI ONLY when resultPublished == true)
+        attach(tNode.child("examKeys")) { snap ->
+            rawExamKeys = snap
+            parsedExamKeys = SnapshotParsers.parseAllExamKeys(snap)
+            _portalState.update { state -> reparseMcqTests(state) }
         }
 
         // 13. Exam Attempts
         attach(tNode.child("examAttempts")) { snap ->
-            _portalState.update {
-                it.copy(examAttempts = SnapshotParsers.parseExamAttempts(snap, studentId))
+            val attempts = SnapshotParsers.parseExamAttempts(snap, studentId)
+            _portalState.update { state ->
+                reparseMcqTests(state.copy(examAttempts = attempts))
             }
         }
 
@@ -209,6 +224,18 @@ class StudentDataRepository(
         }
     }
 
+    private fun reparseMcqTests(state: StudentPortalSnapshot): StudentPortalSnapshot {
+        val raw = rawMcqTests ?: return state
+        return state.copy(
+            mcqTests = SnapshotParsers.parseMcqTests(
+                snap = raw,
+                myBatch = state.student.batch,
+                examKeysByTest = parsedExamKeys,
+                attemptedTestIds = state.examAttempts.keys
+            )
+        )
+    }
+
     private fun applyBatchScopedSnapshots(
         state: StudentPortalSnapshot,
         batch: String
@@ -217,7 +244,16 @@ class StudentDataRepository(
         rawTimetable?.let { next = next.copy(timetable = SnapshotParsers.parseTimetable(it, batch)) }
         rawMaterials?.let { next = next.copy(materials = SnapshotParsers.parseStudyMaterials(it, batch)) }
         rawHomework?.let { next = next.copy(homework = SnapshotParsers.parseHomework(it, batch)) }
-        rawMcqTests?.let { next = next.copy(mcqTests = SnapshotParsers.parseMcqTests(it, batch)) }
+        rawMcqTests?.let {
+            next = next.copy(
+                mcqTests = SnapshotParsers.parseMcqTests(
+                    snap = it,
+                    myBatch = batch,
+                    examKeysByTest = parsedExamKeys,
+                    attemptedTestIds = next.examAttempts.keys
+                )
+            )
+        }
         rawNotifications?.let { next = next.copy(notifications = SnapshotParsers.parseNotifications(it, batch)) }
         rawLessonPlans?.let { next = next.copy(lessonPlans = SnapshotParsers.parseLessonPlans(it, batch)) }
         return next
@@ -233,6 +269,8 @@ class StudentDataRepository(
         rawMaterials = null
         rawHomework = null
         rawMcqTests = null
+        rawExamKeys = null
+        parsedExamKeys = emptyMap()
         rawNotifications = null
         rawLessonPlans = null
         currentTenantId = ""
@@ -453,81 +491,224 @@ class StudentDataRepository(
         }
     }
 
-    suspend fun sendExamHeartbeat(
+    private fun formatAdminTimestamp(epochMs: Long): String {
+        return SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(epochMs))
+    }
+
+    /**
+     * Fetches the authoritative answer keys for [testId] at submission time from
+     * `examKeys/{testId}`, falling back to the cached snapshot or legacy embedded
+     * keys inside `mcqTests/{testId}/questions`.
+     */
+    suspend fun fetchExamKeysForTest(testId: String): Map<Int, ExamKeyEntry> = withContext(Dispatchers.IO) {
+        val fromRemote = runCatching {
+            requireActiveSession()
+            val snap = tenantNode(currentTenantId)
+                .child("examKeys")
+                .child(testId)
+                .awaitOnce(timeoutMs = 10_000L)
+            SnapshotParsers.parseExamKeyForTest(snap)
+        }.getOrDefault(emptyMap())
+
+        val resolved = when {
+            fromRemote.isNotEmpty() -> fromRemote
+            !parsedExamKeys[testId].isNullOrEmpty() -> parsedExamKeys[testId].orEmpty()
+            else -> {
+                val cachedTestSnap = rawMcqTests?.child(testId)
+                val fromCachedTest = cachedTestSnap?.let { SnapshotParsers.parseEmbeddedKeysFromTestSnapshot(it) }.orEmpty()
+                if (fromCachedTest.isNotEmpty()) {
+                    fromCachedTest
+                } else {
+                    runCatching {
+                        requireActiveSession()
+                        val remoteTestSnap = tenantNode(currentTenantId)
+                            .child("mcqTests")
+                            .child(testId)
+                            .awaitOnce(timeoutMs = 8_000L)
+                        SnapshotParsers.parseEmbeddedKeysFromTestSnapshot(remoteTestSnap)
+                    }.getOrDefault(emptyMap())
+                }
+            }
+        }
+
+        resolved.mapValues { (_, item) ->
+            ExamKeyEntry(
+                correctIndex = item.correctIndex,
+                explanation = item.explanation,
+                marks = item.marks
+            )
+        }
+    }
+
+    /**
+     * Pushes live proctoring telemetry to `examMonitoring/{testId}/{studentId}` in the exact
+     * schema expected by the Coaching Admin Panel (`draftAnswers`, `lastSeen`, `startedAt`,
+     * `status`, `studentId`, `studentName`, `tabSwitches`) plus real-time progress fields
+     * and an `onDisconnect()` hook so drops are flagged immediately.
+     */
+    suspend fun syncExamMonitoring(
         testId: String,
+        startedAt: Long,
+        draftAnswers: List<String>,
         answeredCount: Int,
+        markedCount: Int,
         totalQuestions: Int,
+        currentQuestion: Int,
         remainingSec: Long,
         tabSwitches: Int,
-        status: String = "Active"
+        status: String = "In Progress",
+        lastEvent: String = "",
+        registerDisconnect: Boolean = false
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             requireActiveSession()
             val me = _portalState.value.student
-            val payload = mapOf(
-                "studentId" to currentStudentId,
-                "studentName" to me.name,
-                "admNo" to me.displayRoll,
-                "batch" to me.batch,
-                "answeredCount" to answeredCount,
-                "totalQuestions" to totalQuestions,
-                "remainingSec" to remainingSec,
-                "tabSwitches" to tabSwitches,
-                "status" to status,
-                "lastHeartbeatAt" to System.currentTimeMillis()
-            )
-            tenantNode(currentTenantId)
+            val now = System.currentTimeMillis()
+            val ref = tenantNode(currentTenantId)
                 .child("examMonitoring")
                 .child(testId)
                 .child(currentStudentId)
-                .setValueAwait(payload)
-        }
-    }
 
-    suspend fun submitExamAttempt(attempt: ExamAttempt): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
-            requireActiveSession()
-            val me = _portalState.value.student
-            val safeAnswers = attempt.answers.entries.associate { (k, v) ->
-                CryptoUtils.sanitizeFirebaseKey(k) to v
-            }
-            val payload = mapOf(
-                "testId" to attempt.testId,
+            val payload = mutableMapOf<String, Any?>(
                 "studentId" to currentStudentId,
                 "studentName" to me.name,
                 "admNo" to me.displayRoll,
                 "batch" to me.batch,
-                "answers" to safeAnswers,
+                "status" to status,
+                "startedAt" to startedAt,
+                "lastSeen" to formatAdminTimestamp(now),
+                "lastHeartbeatAt" to now,
+                "draftAnswers" to draftAnswers,
+                "answeredCount" to answeredCount,
+                "markedCount" to markedCount,
+                "totalQuestions" to totalQuestions,
+                "currentQuestion" to currentQuestion,
+                "remainingSec" to remainingSec,
+                "tabSwitches" to tabSwitches,
+                "platform" to "Android App"
+            )
+            if (lastEvent.isNotBlank()) {
+                payload["lastEvent"] = lastEvent
+            }
+
+            if (registerDisconnect) {
+                runCatching {
+                    ref.onDisconnect().updateChildren(
+                        mapOf(
+                            "status" to "Disconnected",
+                            "lastHeartbeatAt" to ServerValue.TIMESTAMP
+                        )
+                    )
+                }
+            }
+
+            ref.setValueAwait(payload)
+        }
+    }
+
+    /**
+     * Submits the evaluated CBT attempt in BOTH the exact Coaching Admin Panel schema
+     * (`answers` as ordered letter array `["A","B",...]`, `correct`, `wrong`, `skipped`,
+     * `attemptedCount`, `markedCount`, `score`, `objectiveScore`, `totalMarks`, `totalQuestions`,
+     * `evaluationStatus`, `hasSubjective`, `submitReason`, `submittedAt`) and Android metadata fields.
+     */
+    suspend fun submitExamAttempt(
+        attempt: ExamAttempt,
+        answerLetters: List<String>,
+        markedCount: Int,
+        totalQuestions: Int,
+        startedAt: Long,
+        autoSubmitted: Boolean,
+        submitReasonOverride: String? = null,
+        publishToResultsNode: Boolean = false
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            requireActiveSession()
+            val me = _portalState.value.student
+            val now = attempt.submittedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+            val formattedTime = formatAdminTimestamp(now)
+            val attemptedCount = attempt.correctCount + attempt.wrongCount
+            val submitReason = submitReasonOverride
+                ?: if (autoSubmitted) "Auto-Submitted (Time Up)" else "Student Submitted"
+
+            val payload = mapOf(
+                // Coaching Admin Panel exact schema fields
+                "answers" to answerLetters,
+                "attemptedCount" to attemptedCount,
+                "correct" to attempt.correctCount,
+                "wrong" to attempt.wrongCount,
+                "skipped" to attempt.unattemptedCount,
+                "markedCount" to markedCount,
                 "score" to attempt.score,
+                "objectiveScore" to attempt.score,
                 "totalMarks" to attempt.totalMarks,
+                "totalQuestions" to totalQuestions,
+                "hasSubjective" to false,
+                "evaluationStatus" to "Evaluated",
+                "submitReason" to submitReason,
+                "submittedAt" to formattedTime,
+                "studentId" to currentStudentId,
+                "studentName" to me.name,
+                "tabSwitches" to attempt.tabSwitches,
+                // Android app supplemental metadata
+                "testId" to attempt.testId,
+                "admNo" to me.displayRoll,
+                "batch" to me.batch,
                 "correctCount" to attempt.correctCount,
                 "wrongCount" to attempt.wrongCount,
                 "unattemptedCount" to attempt.unattemptedCount,
                 "accuracy" to attempt.accuracy,
-                "tabSwitches" to attempt.tabSwitches,
                 "timeTakenSec" to attempt.timeTakenSec,
-                "submittedAt" to attempt.submittedAt,
-                "status" to attempt.status.ifBlank { "Submitted" }
+                "submittedAtMs" to now,
+                "status" to attempt.status.ifBlank { "Submitted" },
+                "platform" to "Android App"
             )
+
             tenantNode(currentTenantId)
                 .child("examAttempts")
                 .child(attempt.testId)
                 .child(currentStudentId)
                 .setValueAwait(payload)
 
-            // Mark monitoring completed (best-effort so submission still succeeds)
+            // Sync results/{testId}/{studentId} scalar score when test results are published (best-effort)
+            if (publishToResultsNode) {
+                runCatching {
+                    tenantNode(currentTenantId)
+                        .child("results")
+                        .child(attempt.testId)
+                        .child(currentStudentId)
+                        .setValueAwait(attempt.score)
+                }
+            }
+
+            // Cancel onDisconnect and mark Live Monitoring session as Submitted (best-effort)
             runCatching {
-                tenantNode(currentTenantId)
+                val monRef = tenantNode(currentTenantId)
                     .child("examMonitoring")
                     .child(attempt.testId)
                     .child(currentStudentId)
-                    .updateChildrenAwait(
-                        mapOf(
-                            "status" to "Submitted",
-                            "tabSwitches" to attempt.tabSwitches,
-                            "lastHeartbeatAt" to System.currentTimeMillis()
-                        )
+                monRef.onDisconnect().cancel()
+                monRef.setValueAwait(
+                    mapOf(
+                        "studentId" to currentStudentId,
+                        "studentName" to me.name,
+                        "admNo" to me.displayRoll,
+                        "batch" to me.batch,
+                        "status" to "Submitted",
+                        "startedAt" to startedAt,
+                        "lastSeen" to formattedTime,
+                        "lastHeartbeatAt" to now,
+                        "draftAnswers" to answerLetters,
+                        "answeredCount" to attemptedCount,
+                        "markedCount" to markedCount,
+                        "totalQuestions" to totalQuestions,
+                        "remainingSec" to 0L,
+                        "tabSwitches" to attempt.tabSwitches,
+                        "score" to attempt.score,
+                        "submitReason" to submitReason,
+                        "platform" to "Android App"
                     )
+                )
             }
             Unit
         }

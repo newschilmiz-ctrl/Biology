@@ -458,39 +458,152 @@ internal object SnapshotParsers {
         return list.sortedByDescending { it.createdAt }
     }
 
-    fun parseMcqTests(snap: DataSnapshot, myBatch: String): List<McqTest> {
+    data class ParsedExamKeyItem(
+        val correctIndex: Int,
+        val explanation: String = "",
+        val marks: Double? = null
+    )
+
+    fun parseExamKeyForTest(snap: DataSnapshot): Map<Int, ParsedExamKeyItem> {
+        if (!snap.exists()) return emptyMap()
+        val result = mutableMapOf<Int, ParsedExamKeyItem>()
+        var fallbackIdx = 0
+        for (c in snap.children) {
+            val keyIdx = c.key?.toIntOrNull() ?: fallbackIdx
+            val ansIdx = if (c.hasChildren()) {
+                parseCorrectIndexValue(
+                    c.child("ans").value
+                        ?: c.child("correctIndex").value
+                        ?: c.child("correctOption").value
+                        ?: c.child("answer").value
+                        ?: c.child("correct").value
+                        ?: c.child("key").value,
+                    emptyList()
+                )
+            } else {
+                parseCorrectIndexValue(c.value, emptyList())
+            }
+            val exp = if (c.hasChildren()) c.str("exp", "explanation", "solution", "answerNote") else ""
+            val marks = if (c.hasChildren() && c.child("marks").exists()) c.dbl("marks") else null
+            if (ansIdx >= 0 || exp.isNotBlank() || marks != null) {
+                result[keyIdx] = ParsedExamKeyItem(correctIndex = ansIdx, explanation = exp, marks = marks)
+            }
+            fallbackIdx++
+        }
+        return result
+    }
+
+    fun parseAllExamKeys(snap: DataSnapshot): Map<String, Map<Int, ParsedExamKeyItem>> {
+        if (!snap.exists()) return emptyMap()
+        val map = mutableMapOf<String, Map<Int, ParsedExamKeyItem>>()
+        for (testNode in snap.children) {
+            val testId = testNode.key ?: continue
+            val parsed = parseExamKeyForTest(testNode)
+            if (parsed.isNotEmpty()) map[testId] = parsed
+        }
+        return map
+    }
+
+    /**
+     * Fallback extractor for legacy tests where answer keys (`ans` / `correctIndex`)
+     * were stored directly inside `mcqTests/{testId}/questions` rather than `examKeys/{testId}`.
+     */
+    fun parseEmbeddedKeysFromTestSnapshot(testSnap: DataSnapshot): Map<Int, ParsedExamKeyItem> {
+        if (!testSnap.exists()) return emptyMap()
+        val defaultPos = testSnap.dbl("positiveMarks", "defaultMarks", "marksPerQuestion", "correctMarks", default = 2.0)
+        val defaultNeg = testSnap.dbl("negativeMarks", "negativeMark", "negativeMarking", "wrongMarks", default = 0.0)
+        val rawQuestions = mutableListOf<McqQuestion>()
+        val directNodes = listOf("questions", "items", "mcqs", "questionList")
+        for (qKey in directNodes) {
+            val qSnap = testSnap.child(qKey)
+            if (qSnap.exists() && qSnap.childrenCount > 0) {
+                rawQuestions.addAll(parseMcqQuestions(qSnap, defaultPos, defaultNeg))
+                break
+            }
+        }
+        if (rawQuestions.isEmpty() && testSnap.child("sections").exists()) {
+            for (sec in testSnap.child("sections").children) {
+                val secName = sec.str("name", "title", default = sec.key ?: "General")
+                val secQs = sec.child("questions").takeIf { it.exists() } ?: sec
+                rawQuestions.addAll(parseMcqQuestions(secQs, defaultPos, defaultNeg, defaultSection = secName))
+            }
+        }
+        val map = mutableMapOf<Int, ParsedExamKeyItem>()
+        for (q in rawQuestions) {
+            if (q.correctIndex >= 0) {
+                map[q.originalIndex] = ParsedExamKeyItem(
+                    correctIndex = q.correctIndex,
+                    explanation = q.explanation,
+                    marks = q.marks
+                )
+            }
+        }
+        return map
+    }
+
+    fun parseMcqTests(
+        snap: DataSnapshot,
+        myBatch: String,
+        examKeysByTest: Map<String, Map<Int, ParsedExamKeyItem>> = emptyMap(),
+        attemptedTestIds: Set<String> = emptySet()
+    ): List<McqTest> {
         val list = mutableListOf<McqTest>()
         for (c in snap.children) {
             val id = c.key ?: continue
+            if (id.equals("undefined", ignoreCase = true) || id.equals("null", ignoreCase = true)) continue
             val statusStr = c.str("status")
-            if (statusStr.equals("Draft", true) || statusStr.equals("Archived", true) || statusStr.equals("Deleted", true)) {
+            val resultPublished = c.boolVal("resultPublished", "resultsPublished", "showResult", "publishResult", default = false)
+            val published = if (c.child("published").exists()) c.boolVal("published", default = true) else true
+            val hasAttempt = id in attemptedTestIds
+
+            if (statusStr.equals("Archived", true) || statusStr.equals("Deleted", true)) {
                 continue
             }
-            val published = if (c.child("published").exists()) c.boolVal("published", default = true) else true
-            if (!published) continue
+            // Keep unpublished/draft tests visible ONLY if results are published or student already attempted them
+            val isDraftOnly = statusStr.equals("Draft", true) || !published
+            if (isDraftOnly && !resultPublished && !hasAttempt) {
+                continue
+            }
             val batch = c.str("batch", "batchName", default = "All Batches")
             if (!matchesBatch(batch, myBatch)) continue
 
-            val defaultPos = c.dbl("positiveMarks", "marksPerQuestion", "correctMarks", default = 2.0)
-            val defaultNeg = c.dbl("negativeMarks", "negativeMarking", "wrongMarks", default = 0.5)
+            val defaultPos = c.dbl("positiveMarks", "defaultMarks", "marksPerQuestion", "correctMarks", default = 2.0)
+            val defaultNeg = c.dbl("negativeMarks", "negativeMark", "negativeMarking", "wrongMarks", default = 0.0)
 
             // Support questions under questions / items / mcqs / questionList OR nested inside sections
-            val questions = mutableListOf<McqQuestion>()
+            val rawQuestions = mutableListOf<McqQuestion>()
             val directNodes = listOf("questions", "items", "mcqs", "questionList")
             for (qKey in directNodes) {
                 val qSnap = c.child(qKey)
                 if (qSnap.exists() && qSnap.childrenCount > 0) {
-                    questions.addAll(parseMcqQuestions(qSnap, defaultPos, defaultNeg))
+                    rawQuestions.addAll(parseMcqQuestions(qSnap, defaultPos, defaultNeg))
                     break
                 }
             }
-            if (questions.isEmpty() && c.child("sections").exists()) {
+            if (rawQuestions.isEmpty() && c.child("sections").exists()) {
                 for (sec in c.child("sections").children) {
                     val secName = sec.str("name", "title", default = sec.key ?: "General")
                     val secQs = sec.child("questions").takeIf { it.exists() } ?: sec
-                    questions.addAll(parseMcqQuestions(secQs, defaultPos, defaultNeg, defaultSection = secName))
+                    rawQuestions.addAll(parseMcqQuestions(secQs, defaultPos, defaultNeg, defaultSection = secName))
                 }
             }
+
+            // Security: ONLY merge examKeys into UI model once results are officially published!
+            val keyMap = if (resultPublished) examKeysByTest[id].orEmpty() else emptyMap()
+            val questions = rawQuestions.map { q ->
+                val k = keyMap[q.originalIndex]
+                if (k != null) {
+                    q.copy(
+                        correctIndex = if (q.correctIndex >= 0) q.correctIndex else k.correctIndex,
+                        explanation = q.explanation.ifBlank { k.explanation },
+                        marks = k.marks ?: q.marks
+                    )
+                } else {
+                    if (resultPublished) q else q.copy(correctIndex = -1)
+                }
+            }
+
+            if (questions.isEmpty() && !hasAttempt) continue
 
             val totalMarks = c.dbl("totalMarks", "maxMarks", default = 0.0).takeIf { it > 0 }
                 ?: (questions.sumOf { it.marks }.takeIf { it > 0 } ?: 100.0)
@@ -522,7 +635,7 @@ internal object SnapshotParsers {
                 McqTest(
                     id = id,
                     title = c.str("title", "name", "testName", default = "Online CBT Test"),
-                    subject = c.str("subject", default = "All Subjects"),
+                    subject = c.str("subject", default = questions.firstOrNull()?.section?.ifBlank { "All Subjects" } ?: "All Subjects"),
                     batch = batch,
                     instructions = c.str("instructions", "description"),
                     durationMinutes = durationMin,
@@ -531,9 +644,10 @@ internal object SnapshotParsers {
                     negativeMarks = defaultNeg,
                     startAt = startAt,
                     endAt = endAt,
-                    shuffleQuestions = if (c.child("shuffleQuestions").exists()) c.boolVal("shuffleQuestions", default = true) else true,
-                    resultPublished = c.boolVal("resultPublished", "resultsPublished", "showResult", "publishResult", default = false),
-                    published = published,
+                    shuffleQuestions = if (c.child("shuffleQuestions").exists()) c.boolVal("shuffleQuestions", default = false) else false,
+                    maxTabSwitches = c.intVal("maxTabSwitches", default = 0),
+                    resultPublished = resultPublished,
+                    published = published && !statusStr.equals("Draft", true),
                     questions = questions
                 )
             )
@@ -601,10 +715,12 @@ internal object SnapshotParsers {
 
             val text = q.str("questionText", "question", "text", "q", "title", "prompt", "questionEn", "en")
             val correctIdx = parseCorrectIndex(q, options)
+            val originalIdx = q.key?.toIntOrNull() ?: idx
             if (text.isNotEmpty() && options.isNotEmpty()) {
                 list.add(
                     McqQuestion(
                         id = qId,
+                        originalIndex = originalIdx,
                         section = q.str("section", "subject", default = defaultSection),
                         questionText = text,
                         questionTextHi = q.str("questionTextHi", "questionHi", "hi"),
@@ -612,9 +728,9 @@ internal object SnapshotParsers {
                         options = options,
                         optionsHi = optionsHi,
                         correctIndex = correctIdx,
-                        explanation = q.str("explanation", "solution", "answerNote"),
+                        explanation = q.str("explanation", "exp", "solution", "answerNote"),
                         marks = q.dbl("marks", default = defaultMarks),
-                        negativeMarks = q.dbl("negativeMarks", default = defaultNeg)
+                        negativeMarks = q.dbl("negativeMarks", "negativeMark", default = defaultNeg)
                     )
                 )
             }
@@ -632,23 +748,31 @@ internal object SnapshotParsers {
             ?: q.child("answer").value
             ?: q.child("correct").value
             ?: q.child("rightOption").value
+            ?: q.child("key").value
             ?: return -1
+        return parseCorrectIndexValue(raw, options)
+    }
+
+    fun parseCorrectIndexValue(raw: Any?, options: List<String> = emptyList()): Int {
+        if (raw == null) return -1
+        val maxSize = if (options.isNotEmpty()) options.size else 5
         return when (raw) {
             is Number -> {
                 val n = raw.toInt()
                 when {
-                    n in options.indices -> n
-                    n == options.size -> n - 1 // Handle 1-based max option
+                    n in 0 until maxSize -> n
+                    n == maxSize -> n - 1
                     else -> -1
                 }
             }
             is String -> {
                 val trimmed = raw.trim()
+                if (trimmed.isEmpty()) return -1
                 val upper = trimmed.uppercase().removePrefix("OPTION").removePrefix("OPT").trim(' ', '_', '-')
                 upper.toIntOrNull()?.let { n ->
                     return when {
-                        n in options.indices -> n
-                        n == options.size -> n - 1
+                        n in 0 until maxSize -> n
+                        n == maxSize -> n - 1
                         else -> -1
                     }
                 }
@@ -658,7 +782,9 @@ internal object SnapshotParsers {
                     "C" -> 2
                     "D" -> 3
                     "E" -> 4
-                    else -> options.indexOfFirst { it.equals(trimmed, ignoreCase = true) }
+                    else -> if (options.isNotEmpty()) {
+                        options.indexOfFirst { it.equals(trimmed, ignoreCase = true) }
+                    } else -1
                 }
             }
             else -> -1
@@ -674,29 +800,33 @@ internal object SnapshotParsers {
                 val answersMap = mutableMapOf<String, Int>()
                 for (a in attemptNode.child("answers").children) {
                     val qId = a.key ?: continue
-                    val idx = when (val v = a.value) {
-                        is Number -> v.toInt()
-                        is String -> v.toIntOrNull()
-                        else -> null
-                    }
-                    if (idx != null) answersMap[qId] = idx
+                    val idx = parseCorrectIndexValue(a.value)
+                    if (idx >= 0) answersMap[qId] = idx
                 }
+                val correct = attemptNode.intVal("correct", "correctCount")
+                val wrong = attemptNode.intVal("wrong", "wrongCount")
+                val unattempted = attemptNode.intVal("skipped", "unattemptedCount", "unattempted")
+                val attemptedTotal = correct + wrong
+                val computedAcc = if (attemptedTotal > 0) (correct.toDouble() / attemptedTotal.toDouble()) * 100.0 else 0.0
+                val acc = if (attemptNode.child("accuracy").exists()) attemptNode.dbl("accuracy") else computedAcc
+                val submittedMs = attemptNode.lng("submittedAtMs", "submittedAt")
+
                 map[testId] = ExamAttempt(
                     testId = testId,
                     studentId = studentId,
                     studentName = attemptNode.str("studentName"),
                     admNo = attemptNode.str("admNo"),
                     answers = answersMap,
-                    score = attemptNode.dbl("score", "marks"),
+                    score = attemptNode.dbl("score", "objectiveScore", "marks"),
                     totalMarks = attemptNode.dbl("totalMarks"),
-                    correctCount = attemptNode.intVal("correctCount", "correct"),
-                    wrongCount = attemptNode.intVal("wrongCount", "wrong"),
-                    unattemptedCount = attemptNode.intVal("unattemptedCount", "unattempted"),
-                    accuracy = attemptNode.dbl("accuracy"),
+                    correctCount = correct,
+                    wrongCount = wrong,
+                    unattemptedCount = unattempted,
+                    accuracy = acc,
                     tabSwitches = attemptNode.intVal("tabSwitches"),
                     timeTakenSec = attemptNode.lng("timeTakenSec"),
-                    submittedAt = attemptNode.lng("submittedAt"),
-                    status = attemptNode.str("status", default = "Submitted")
+                    submittedAt = submittedMs,
+                    status = attemptNode.str("status", "submitReason", default = "Submitted")
                 )
             }
         }
@@ -724,37 +854,62 @@ internal object SnapshotParsers {
                         accuracy = c.dbl("accuracy", default = pct),
                         rank = c.intVal("rank"),
                         totalStudents = c.intVal("totalStudents"),
-                        correctCount = c.intVal("correctCount", "correct"),
-                        wrongCount = c.intVal("wrongCount", "wrong"),
-                        unattemptedCount = c.intVal("unattemptedCount", "unattempted"),
+                        correctCount = c.intVal("correct", "correctCount"),
+                        wrongCount = c.intVal("wrong", "wrongCount"),
+                        unattemptedCount = c.intVal("skipped", "unattemptedCount", "unattempted"),
                         published = if (c.child("published").exists()) c.boolVal("published", default = true) else true,
                         date = c.str("date", "createdAt")
                     )
                 )
             } else if (c.child(studentId).exists()) {
                 val r = c.child(studentId)
-                val score = r.dbl("score", "obtainedMarks", "marks")
-                val total = r.dbl("totalMarks", "maxMarks", default = 100.0).coerceAtLeast(1.0)
-                val pct = r.dbl("percentage", default = (score / total) * 100.0)
-                list.add(
-                    ExamResultEntry(
-                        id = "${id}_$studentId",
-                        testId = id,
-                        testTitle = r.str("testTitle", "examName", "title", default = c.str("title", default = "Exam Result")),
-                        studentId = studentId,
-                        score = score,
-                        totalMarks = total,
-                        percentage = pct,
-                        accuracy = r.dbl("accuracy", default = pct),
-                        rank = r.intVal("rank"),
-                        totalStudents = r.intVal("totalStudents"),
-                        correctCount = r.intVal("correctCount", "correct"),
-                        wrongCount = r.intVal("wrongCount", "wrong"),
-                        unattemptedCount = r.intVal("unattemptedCount", "unattempted"),
-                        published = if (r.child("published").exists()) r.boolVal("published", default = true) else true,
-                        date = r.str("date", "createdAt")
+                if (r.hasChildren()) {
+                    val score = r.dbl("score", "obtainedMarks", "marks")
+                    val total = r.dbl("totalMarks", "maxMarks", default = 100.0).coerceAtLeast(1.0)
+                    val pct = r.dbl("percentage", default = (score / total) * 100.0)
+                    list.add(
+                        ExamResultEntry(
+                            id = "${id}_$studentId",
+                            testId = id,
+                            testTitle = r.str("testTitle", "examName", "title", default = c.str("title", default = "Exam Result")),
+                            studentId = studentId,
+                            score = score,
+                            totalMarks = total,
+                            percentage = pct,
+                            accuracy = r.dbl("accuracy", default = pct),
+                            rank = r.intVal("rank"),
+                            totalStudents = r.intVal("totalStudents"),
+                            correctCount = r.intVal("correct", "correctCount"),
+                            wrongCount = r.intVal("wrong", "wrongCount"),
+                            unattemptedCount = r.intVal("skipped", "unattemptedCount", "unattempted"),
+                            published = if (r.child("published").exists()) r.boolVal("published", default = true) else true,
+                            date = r.str("date", "createdAt")
+                        )
                     )
-                )
+                } else {
+                    // Handle Coaching Admin Panel scalar format: results/{testId}/{studentId} = 35
+                    val numericScore = when (val v = r.value) {
+                        is Number -> v.toDouble()
+                        is String -> v.trim().toDoubleOrNull()
+                        else -> null
+                    }
+                    if (numericScore != null) {
+                        list.add(
+                            ExamResultEntry(
+                                id = "${id}_$studentId",
+                                testId = id,
+                                testTitle = c.str("title", default = id),
+                                studentId = studentId,
+                                score = numericScore,
+                                totalMarks = 0.0, // Enriched from mcqTests / examAttempts in UI
+                                percentage = 0.0,
+                                accuracy = 0.0,
+                                published = true,
+                                date = ""
+                            )
+                        )
+                    }
+                }
             }
         }
         return list.sortedByDescending { it.date }

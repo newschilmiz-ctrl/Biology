@@ -192,8 +192,59 @@ fun ExamsAndResultsScreen(
                             if (att != null && test.resultPublished) test to att else null
                         }
                     }
-                    val publishedResults = remember(snapshot.results) {
-                        snapshot.results.filter { it.published }
+                    val publishedResults = remember(snapshot.results, snapshot.mcqTests, snapshot.examAttempts) {
+                        val testById = snapshot.mcqTests.associateBy { it.id }
+                        snapshot.results
+                            .filter { res ->
+                                val linkedTest = testById[res.testId]
+                                // If linked to an MCQ test, strictly respect its resultPublished flag
+                                if (linkedTest != null) linkedTest.resultPublished else res.published
+                            }
+                            .map { res ->
+                                val linkedTest = testById[res.testId]
+                                val linkedAttempt = snapshot.examAttempts[res.testId]
+                                val resolvedTitle = if (res.testTitle.isBlank() || res.testTitle == "Exam Result") {
+                                    linkedTest?.title ?: res.testTitle
+                                } else res.testTitle
+                                val resolvedTotal = when {
+                                    res.totalMarks > 0.0 -> res.totalMarks
+                                    linkedAttempt != null && linkedAttempt.totalMarks > 0.0 -> linkedAttempt.totalMarks
+                                    linkedTest != null && linkedTest.totalMarks > 0.0 -> linkedTest.totalMarks
+                                    else -> 0.0
+                                }
+                                val resolvedScore = if (res.score == 0.0 && linkedAttempt != null && linkedAttempt.score != 0.0) {
+                                    linkedAttempt.score
+                                } else res.score
+                                val resolvedPct = when {
+                                    res.percentage > 0.0 -> res.percentage
+                                    resolvedTotal > 0.0 -> (resolvedScore / resolvedTotal) * 100.0
+                                    else -> 0.0
+                                }
+                                val resolvedCorrect = if (res.correctCount == 0 && linkedAttempt != null) linkedAttempt.correctCount else res.correctCount
+                                val resolvedWrong = if (res.wrongCount == 0 && linkedAttempt != null) linkedAttempt.wrongCount else res.wrongCount
+                                val resolvedUnatt = if (res.unattemptedCount == 0 && linkedAttempt != null) linkedAttempt.unattemptedCount else res.unattemptedCount
+                                val resolvedAcc = when {
+                                    res.accuracy > 0.0 -> res.accuracy
+                                    linkedAttempt != null && linkedAttempt.accuracy > 0.0 -> linkedAttempt.accuracy
+                                    (resolvedCorrect + resolvedWrong) > 0 ->
+                                        (resolvedCorrect.toDouble() / (resolvedCorrect + resolvedWrong).toDouble()) * 100.0
+                                    else -> resolvedPct
+                                }
+                                val resolvedDate = res.date.ifBlank {
+                                    linkedAttempt?.let { formatEpochShort(it.submittedAt) }.orEmpty()
+                                }
+                                res.copy(
+                                    testTitle = resolvedTitle,
+                                    score = resolvedScore,
+                                    totalMarks = resolvedTotal,
+                                    percentage = resolvedPct,
+                                    accuracy = resolvedAcc,
+                                    correctCount = resolvedCorrect,
+                                    wrongCount = resolvedWrong,
+                                    unattemptedCount = resolvedUnatt,
+                                    date = resolvedDate
+                                )
+                            }
                     }
                     val existingTestIds = remember(publishedResults) { publishedResults.map { it.testId }.toSet() }
                     val extraSyntheticResults = remember(publishedAttemptCards, existingTestIds) {
@@ -318,6 +369,7 @@ private fun McqTestCard(
     val ext = LocalYouNexColors.current
     val s = LocalStrings.current
     val phase = when {
+        !test.published -> ExamPhase.ENDED
         test.startAt > 0L && nowMs < test.startAt -> ExamPhase.UPCOMING
         test.endAt > 0L && nowMs > test.endAt -> ExamPhase.ENDED
         else -> ExamPhase.LIVE
@@ -566,7 +618,7 @@ fun SolutionReviewSheetContent(
 ) {
     val ext = LocalYouNexColors.current
     val s = LocalStrings.current
-    val labels = listOf("A", "B", "C", "D")
+    val labels = listOf("A", "B", "C", "D", "E")
 
     LazyColumn(
         modifier = Modifier
@@ -584,8 +636,8 @@ fun SolutionReviewSheetContent(
         }
         items(test.questions.indices.toList()) { idx ->
             val q = test.questions[idx]
-            val chosen = attempt.answers[q.id]
-            val isCorrect = chosen != null && chosen == q.correctIndex
+            val chosen = attempt.answers[q.originalIndex.toString()] ?: attempt.answers[q.id]
+            val isCorrect = chosen != null && q.correctIndex >= 0 && chosen == q.correctIndex
             val displayOptions = if (s.isHindi && q.optionsHi.size == q.options.size) q.optionsHi else q.options
             YouNexCard(modifier = Modifier.fillMaxWidth(), contentPadding = 10.dp) {
                 Row(

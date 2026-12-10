@@ -88,7 +88,8 @@ fun buildMistakeEntries(snapshot: StudentPortalSnapshot): List<MistakeEntry> {
         val att = snapshot.examAttempts[test.id] ?: return@forEach
         if (!test.resultPublished) return@forEach
         test.questions.forEachIndexed { idx, q ->
-            val chosen = att.answers[q.id]
+            if (q.correctIndex < 0) return@forEachIndexed
+            val chosen = att.answers[q.originalIndex.toString()] ?: att.answers[q.id]
             if (chosen == null || chosen != q.correctIndex) {
                 list.add(
                     MistakeEntry(

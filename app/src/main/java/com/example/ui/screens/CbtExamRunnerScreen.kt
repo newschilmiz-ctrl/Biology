@@ -207,7 +207,8 @@ fun CbtExamRunnerScreen(
                                 textAlign = TextAlign.Center
                             )
                             Spacer(Modifier.height(2.dp))
-                            ReceiptMetaRow(if (s.isHindi) "उत्तर दिए गए" else "Answered", "${submitted.answers.size}")
+                            val answeredDisplay = maxOf(submitted.answers.size, submitted.correctCount + submitted.wrongCount)
+                            ReceiptMetaRow(if (s.isHindi) "उत्तर दिए गए" else "Answered", "$answeredDisplay")
                             ReceiptMetaRow(if (s.isHindi) "लिया गया समय" else "Time Taken", formatHms(submitted.timeTakenSec))
                             ReceiptMetaRow(if (s.isHindi) "जमा समय" else "Submitted At", formatEpochShort(submitted.submittedAt))
                             ReceiptMetaRow(if (s.isHindi) "टैब स्विच" else "Tab Switches", "${submitted.tabSwitches}")
@@ -440,13 +441,47 @@ fun CbtExamRunnerScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = test.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = ext.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    text = test.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = ext.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (state.liveSyncOk) ext.successSoft else ext.warningSoft,
+                                    modifier = Modifier.testTag("cbt_live_monitor_badge")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.dp)
+                                                .clip(CircleShape)
+                                                .background(if (state.liveSyncOk) EmeraldSuccess else ext.warning)
+                                        )
+                                        Text(
+                                            text = if (state.liveSyncOk) {
+                                                if (s.isHindi) "लाइव" else "Live"
+                                            } else {
+                                                if (s.isHindi) "सिंक" else "Sync"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (state.liveSyncOk) ext.success else ext.warning,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
                             Text(
                                 text = if (s.isHindi) {
                                     "प्र.${state.currentQuestionIndex + 1}/${state.questions.size} • उत्तर: ${state.selectedAnswers.size}" +
@@ -507,6 +542,40 @@ fun CbtExamRunnerScreen(
                             modifier = Modifier.size(36.dp).testTag("cbt_palette_toggle")
                         ) {
                             Icon(Icons.Rounded.GridView, contentDescription = s.questionPalette, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        }
+                    }
+
+                    // Live Proctoring Warning Banner when tab/app switch occurs
+                    if (state.tabSwitches > 0) {
+                        val limitSuffix = if (test.maxTabSwitches > 0) " / ${test.maxTabSwitches}" else ""
+                        Surface(
+                            color = ext.dangerSoft,
+                            modifier = Modifier.fillMaxWidth().testTag("cbt_proctor_warning_strip")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = ext.danger,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = if (s.isHindi) {
+                                        "लाइव मॉनिटरिंग चेतावनी: ऐप स्विच (${state.tabSwitches}$limitSuffix) एडमिन पैनल में दर्ज"
+                                    } else {
+                                        "Live Monitoring Alert: Tab switch (${state.tabSwitches}$limitSuffix) logged to Admin Panel"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.danger,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 

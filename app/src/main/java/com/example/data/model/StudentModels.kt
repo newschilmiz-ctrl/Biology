@@ -176,13 +176,14 @@ enum class QuestionVisitState {
 
 data class McqQuestion(
     val id: String = "",
+    val originalIndex: Int = 0,
     val section: String = "General",
     val questionText: String = "",
     val questionTextHi: String = "",
     val imageUrl: String = "",
     val options: List<String> = emptyList(),
     val optionsHi: List<String> = emptyList(),
-    val correctIndex: Int = -1, // Stripped in runner; used only on published review or server-side evaluation
+    val correctIndex: Int = -1, // Stripped in runner; merged from examKeys only on published review or submit evaluation
     val explanation: String = "",
     val marks: Double = 1.0,
     val negativeMarks: Double = 0.0
@@ -201,6 +202,7 @@ data class McqTest(
     val startAt: Long = 0L,
     val endAt: Long = 0L,
     val shuffleQuestions: Boolean = true,
+    val maxTabSwitches: Int = 0,
     val resultPublished: Boolean = false,
     val published: Boolean = true,
     val questions: List<McqQuestion> = emptyList()
