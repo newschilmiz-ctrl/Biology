@@ -1,0 +1,156 @@
+{
+  "project_info": {
+    "project_number": "888352378463",
+    "firebase_url": "https://coinapp-aba24-default-rtdb.firebaseio.com",
+    "project_id": "coinapp-aba24",
+    "storage_bucket": "coinapp-aba24.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:888352378463:android:d5438ca18100cb863555ea",
+        "android_client_info": {
+          "package_name": "com.app.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "888352378463-hg3ut8i37131tb2449tpq9t9t4dg5h1q.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCyM_RJfjaBE-qIwqY6369qPSDAzQviwRE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "888352378463-hg3ut8i37131tb2449tpq9t9t4dg5h1q.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:888352378463:android:1c350a075339c33e3555ea",
+        "android_client_info": {
+          "package_name": "com.example.coinapp"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "888352378463-hg3ut8i37131tb2449tpq9t9t4dg5h1q.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCyM_RJfjaBE-qIwqY6369qPSDAzQviwRE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "888352378463-hg3ut8i37131tb2449tpq9t9t4dg5h1q.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:888352378463:android:559928a6fb460b0f3555ea",
+        "android_client_info": {
+          "package_name": "com.example.myapp"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "888352378463-hg3ut8i37131tb2449tpq9t9t4dg5h1q.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCyM_RJfjaBE-qIwqY6369qPSDAzQviwRE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "888352378463-hg3ut8i37131tb2449tpq9t9t4dg5h1q.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:888352378463:android:81e10cd1f1f2d5cf3555ea",
+        "android_client_info": {
+          "package_name": "com.mycompany.coinapp"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "888352378463-hg3ut8i37131tb2449tpq9t9t4dg5h1q.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCyM_RJfjaBE-qIwqY6369qPSDAzQviwRE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "888352378463-hg3ut8i37131tb2449tpq9t9t4dg5h1q.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:888352378463:android:17bd980ae7c596963555ea",
+        "android_client_info": {
+          "package_name": "com.you.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "888352378463-hg3ut8i37131tb2449tpq9t9t4dg5h1q.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCyM_RJfjaBE-qIwqY6369qPSDAzQviwRE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "888352378463-hg3ut8i37131tb2449tpq9t9t4dg5h1q.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,8 @@
+{
+  "name": "You Nex Student",
+  "description": "Material 3 Jetpack Compose student portal for Indian coaching institutes with live watermarked classes, chapter-wise recorded lectures, SSC/TCS iON CBT exams, homework, doubts, QR ID card, attendance, and fee ledger.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

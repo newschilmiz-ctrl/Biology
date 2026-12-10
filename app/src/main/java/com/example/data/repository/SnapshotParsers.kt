@@ -1,0 +1,720 @@
+package com.example.data.repository
+
+import com.example.data.model.AttendanceRecord
+import com.example.data.model.BatchItem
+import com.example.data.model.CourseItem
+import com.example.data.model.DoubtItem
+import com.example.data.model.ExamAttempt
+import com.example.data.model.ExamResultEntry
+import com.example.data.model.FeePayment
+import com.example.data.model.HomeworkItem
+import com.example.data.model.HomeworkSubmission
+import com.example.data.model.LessonPlanItem
+import com.example.data.model.McqQuestion
+import com.example.data.model.McqTest
+import com.example.data.model.NoticeItem
+import com.example.data.model.SaasPlan
+import com.example.data.model.StudentProfile
+import com.example.data.model.StudyGoal
+import com.example.data.model.StudyMaterial
+import com.example.data.model.TenantMeta
+import com.example.data.model.TimetableEntry
+import com.google.firebase.database.DataSnapshot
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+internal object SnapshotParsers {
+
+    fun DataSnapshot.str(vararg keys: String, default: String = ""): String {
+        for (k in keys) {
+            val child = child(k)
+            if (child.exists()) {
+                val v = child.value
+                if (v != null) {
+                    val s = v.toString().trim()
+                    if (s.isNotEmpty() && s != "null") return s
+                }
+            }
+        }
+        return default
+    }
+
+    fun DataSnapshot.dbl(vararg keys: String, default: Double = 0.0): Double {
+        for (k in keys) {
+            val v = child(k).value ?: continue
+            when (v) {
+                is Number -> return v.toDouble()
+                is String -> v.trim().replace(",", "").toDoubleOrNull()?.let { return it }
+            }
+        }
+        return default
+    }
+
+    fun DataSnapshot.lng(vararg keys: String, default: Long = 0L): Long {
+        for (k in keys) {
+            val v = child(k).value ?: continue
+            when (v) {
+                is Number -> return v.toLong()
+                is String -> {
+                    val trimmed = v.trim()
+                    trimmed.toLongOrNull()?.let { return it }
+                    parseIsoOrDateToEpoch(trimmed)?.let { return it }
+                }
+            }
+        }
+        return default
+    }
+
+    fun DataSnapshot.intVal(vararg keys: String, default: Int = 0): Int =
+        dbl(*keys, default = default.toDouble()).toInt()
+
+    fun DataSnapshot.boolVal(vararg keys: String, default: Boolean = false): Boolean {
+        for (k in keys) {
+            val v = child(k).value ?: continue
+            when (v) {
+                is Boolean -> return v
+                is String -> {
+                    if (v.equals("true", ignoreCase = true) || v == "1") return true
+                    if (v.equals("false", ignoreCase = true) || v == "0") return false
+                }
+                is Number -> return v.toInt() != 0
+            }
+        }
+        return default
+    }
+
+    fun DataSnapshot.boolMap(key: String): Map<String, Boolean> {
+        val node = child(key)
+        if (!node.exists()) return emptyMap()
+        val result = mutableMapOf<String, Boolean>()
+        for (c in node.children) {
+            val k = c.key ?: continue
+            val v = c.value
+            val b = when (v) {
+                is Boolean -> v
+                is String -> v.equals("true", ignoreCase = true) || v == "1"
+                is Number -> v.toInt() != 0
+                else -> false
+            }
+            result[k] = b
+        }
+        return result
+    }
+
+    fun parseIsoOrDateToEpoch(raw: String): Long? {
+        if (raw.isBlank()) return null
+        val patterns = listOf(
+            "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            "yyyy-MM-dd'T'HH:mm:ss",
+            "yyyy-MM-dd'T'HH:mm",
+            "yyyy-MM-dd HH:mm:ss",
+            "yyyy-MM-dd HH:mm",
+            "yyyy-MM-dd"
+        )
+        for (pattern in patterns) {
+            val parsed = runCatching {
+                SimpleDateFormat(pattern, Locale.US).parse(raw)?.time
+            }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        return null
+    }
+
+    fun parseTenantMeta(tenantId: String, snap: DataSnapshot): TenantMeta {
+        return TenantMeta(
+            id = tenantId,
+            name = snap.str("name", "coachingName", "instituteName", default = "You Nex Coaching"),
+            city = snap.str("city", "address"),
+            mobile = snap.str("mobile", "phone", "contact"),
+            logoUrl = snap.str("logoUrl", "logo"),
+            status = snap.str("status", default = "Active"),
+            planId = snap.str("planId", "plan"),
+            planName = snap.str("planName"),
+            activeFeatures = snap.boolMap("activeFeatures"),
+            featureOverrides = snap.boolMap("featureOverrides")
+        )
+    }
+
+    fun parseSaasPlans(snap: DataSnapshot): Map<String, SaasPlan> {
+        val map = mutableMapOf<String, SaasPlan>()
+        for (c in snap.children) {
+            val id = c.key ?: continue
+            map[id] = SaasPlan(
+                id = id,
+                name = c.str("name", default = id),
+                features = c.boolMap("features").ifEmpty { c.boolMap("activeFeatures") }
+            )
+        }
+        return map
+    }
+
+    fun parseStudentProfile(studentId: String, snap: DataSnapshot): StudentProfile {
+        return StudentProfile(
+            id = snap.str("id", default = studentId).ifBlank { studentId },
+            name = snap.str("name", "studentName", "fullName", default = "Student"),
+            email = snap.str("email", "studentEmail"),
+            mobile = snap.str("mobile", "phone", "studentMobile"),
+            admNo = snap.str("admNo", "admissionNo", "regNo"),
+            rollNo = snap.str("rollNo", "roll", "admNo"),
+            batch = snap.str("batch", "batchName"),
+            course = snap.str("course", "courseName", "className"),
+            photoUrl = snap.str("photoUrl", "photo", "avatarUrl"),
+            father = snap.str("father", "fatherName", "parentName"),
+            parentMobile = snap.str("parentMobile", "fatherMobile", "guardianMobile"),
+            status = snap.str("status", default = "Active"),
+            appAccess = snap.str("appAccess", default = "Enabled"),
+            passwordHash = snap.str("passwordHash"),
+            totalFee = snap.dbl("totalFee", "feesTotal", "courseFee"),
+            discount = snap.dbl("discount", "feeDiscount"),
+            paidFee = snap.dbl("paidFee", "feesPaid", "totalPaid")
+        )
+    }
+
+    fun parseCourses(snap: DataSnapshot): List<CourseItem> =
+        snap.children.mapNotNull { c ->
+            val id = c.key ?: return@mapNotNull null
+            CourseItem(
+                id = id,
+                name = c.str("name", "title", default = id),
+                description = c.str("description"),
+                duration = c.str("duration")
+            )
+        }
+
+    fun parseBatches(snap: DataSnapshot): List<BatchItem> =
+        snap.children.mapNotNull { c ->
+            val id = c.key ?: return@mapNotNull null
+            BatchItem(
+                id = id,
+                name = c.str("name", "batchName", default = id),
+                course = c.str("course", "courseName"),
+                timing = c.str("timing", "time"),
+                faculty = c.str("faculty", "teacher")
+            )
+        }
+
+    fun parseTimetable(snap: DataSnapshot, myBatch: String): List<TimetableEntry> {
+        val list = mutableListOf<TimetableEntry>()
+        for (c in snap.children) {
+            val id = c.key ?: continue
+            val batch = c.str("batch", "batchName", default = "All Batches")
+            if (matchesBatch(batch, myBatch)) {
+                list.add(
+                    TimetableEntry(
+                        id = id,
+                        day = c.str("day", "dayOfWeek", default = "Daily"),
+                        time = c.str("time", "slot", "timing"),
+                        subject = c.str("subject", "title"),
+                        faculty = c.str("faculty", "teacher", "teacherName"),
+                        room = c.str("room", "roomNo", default = "Classroom"),
+                        batch = batch,
+                        status = c.str("status", default = "Scheduled")
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    /**
+     * Supports both flat attendance records and date-keyed attendance maps:
+     * attendance/{date}/{studentId} OR attendance/{recordId} with stuId/studentId.
+     */
+    fun parseAttendance(snap: DataSnapshot, studentId: String): List<AttendanceRecord> {
+        val records = mutableListOf<AttendanceRecord>()
+        for (child in snap.children) {
+            val key = child.key ?: continue
+            val directStu = child.str("studentId", "stuId")
+            if (directStu.isNotEmpty()) {
+                if (directStu == studentId) {
+                    records.add(
+                        AttendanceRecord(
+                            id = key,
+                            date = child.str("date", default = key),
+                            status = child.str("status", default = "Present"),
+                            batch = child.str("batch"),
+                            markedAt = child.str("markedAt", "time"),
+                            remarks = child.str("remarks", "note")
+                        )
+                    )
+                }
+            } else {
+                // Possibly keyed by date -> studentId -> record/status
+                val stuNode = child.child(studentId)
+                if (stuNode.exists()) {
+                    val statusStr = if (stuNode.hasChildren()) {
+                        stuNode.str("status", default = "Present")
+                    } else {
+                        stuNode.value?.toString()?.trim().orEmpty().ifBlank { "Present" }
+                    }
+                    records.add(
+                        AttendanceRecord(
+                            id = "${key}_$studentId",
+                            date = if (stuNode.hasChildren()) stuNode.str("date", default = key) else key,
+                            status = statusStr,
+                            batch = if (stuNode.hasChildren()) stuNode.str("batch") else "",
+                            markedAt = if (stuNode.hasChildren()) stuNode.str("markedAt", "time") else "",
+                            remarks = if (stuNode.hasChildren()) stuNode.str("remarks") else ""
+                        )
+                    )
+                } else {
+                    // Or keyed by date -> batch -> studentId
+                    for (sub in child.children) {
+                        val nested = sub.child(studentId)
+                        if (nested.exists()) {
+                            val statusStr = if (nested.hasChildren()) {
+                                nested.str("status", default = "Present")
+                            } else {
+                                nested.value?.toString()?.trim().orEmpty().ifBlank { "Present" }
+                            }
+                            records.add(
+                                AttendanceRecord(
+                                    id = "${key}_${sub.key}_$studentId",
+                                    date = key,
+                                    status = statusStr,
+                                    batch = sub.key.orEmpty(),
+                                    markedAt = if (nested.hasChildren()) nested.str("time", "markedAt") else "",
+                                    remarks = if (nested.hasChildren()) nested.str("remarks") else ""
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        return records.sortedByDescending { it.date }
+    }
+
+    /**
+     * Strictly filter to PDF/Notes only where published != false and batch matches.
+     * Excludes video / live lecture entries per specification.
+     */
+    fun parseStudyMaterials(snap: DataSnapshot, myBatch: String): List<StudyMaterial> {
+        val list = mutableListOf<StudyMaterial>()
+        for (c in snap.children) {
+            val id = c.key ?: continue
+            val published = if (c.child("published").exists()) c.boolVal("published", default = true) else true
+            if (!published) continue
+
+            val typeRaw = c.str("type", "category", "materialType", default = "PDF")
+            val lowerType = typeRaw.lowercase()
+            if (lowerType.contains("video") || lowerType.contains("youtube") || lowerType.contains("live") || lowerType.contains("recording")) {
+                continue
+            }
+
+            val batch = c.str("batch", "batchName", default = "All Batches")
+            if (!matchesBatch(batch, myBatch)) continue
+
+            list.add(
+                StudyMaterial(
+                    id = id,
+                    title = c.str("title", "name", default = "Study Notes"),
+                    subject = c.str("subject", default = "General"),
+                    chapter = c.str("chapter", "topic"),
+                    fileUrl = c.str("fileUrl", "url", "pdfUrl", "link"),
+                    type = typeRaw.uppercase().ifBlank { "PDF" },
+                    batch = batch,
+                    published = published,
+                    createdAt = c.str("createdAt", "date"),
+                    description = c.str("description", "remarks")
+                )
+            )
+        }
+        return list.sortedByDescending { it.createdAt }
+    }
+
+    fun parseHomework(snap: DataSnapshot, myBatch: String): List<HomeworkItem> {
+        val list = mutableListOf<HomeworkItem>()
+        for (c in snap.children) {
+            val id = c.key ?: continue
+            val batch = c.str("batch", "batchName", default = "All Batches")
+            if (!matchesBatch(batch, myBatch)) continue
+            list.add(
+                HomeworkItem(
+                    id = id,
+                    title = c.str("title", "topic", default = "Homework"),
+                    subject = c.str("subject", default = "General"),
+                    chapter = c.str("chapter"),
+                    description = c.str("description", "instructions", "details"),
+                    batch = batch,
+                    dueDate = c.str("dueDate", "lastDate", "deadline"),
+                    maxMarks = c.intVal("maxMarks", "marks", default = 20),
+                    fileUrl = c.str("fileUrl", "worksheetUrl", "url", "pdfUrl"),
+                    createdAt = c.str("createdAt", "date"),
+                    teacherName = c.str("teacherName", "faculty", "assignedBy")
+                )
+            )
+        }
+        return list.sortedByDescending { it.createdAt }
+    }
+
+    fun parseHomeworkSubmissions(snap: DataSnapshot, studentId: String): Map<String, HomeworkSubmission> {
+        val map = mutableMapOf<String, HomeworkSubmission>()
+        for (hwNode in snap.children) {
+            val hwId = hwNode.key ?: continue
+            val subNode = hwNode.child(studentId)
+            if (subNode.exists()) {
+                val marksRaw = if (subNode.child("marks").exists() || subNode.child("obtainedMarks").exists()) {
+                    subNode.dbl("marks", "obtainedMarks")
+                } else null
+                map[hwId] = HomeworkSubmission(
+                    homeworkId = hwId,
+                    studentId = studentId,
+                    studentName = subNode.str("studentName"),
+                    admNo = subNode.str("admNo"),
+                    textAnswer = subNode.str("textAnswer", "answer", "note"),
+                    fileUrl = subNode.str("fileUrl", "answerFile", "url"),
+                    status = subNode.str("status", default = "Submitted"),
+                    marks = marksRaw,
+                    maxMarks = subNode.intVal("maxMarks", default = 20),
+                    teacherRemark = subNode.str("teacherRemark", "remark", "feedback"),
+                    submittedAt = subNode.lng("submittedAt", "createdAt")
+                )
+            }
+        }
+        return map
+    }
+
+    fun parseDoubts(snap: DataSnapshot, studentId: String): List<DoubtItem> {
+        val list = mutableListOf<DoubtItem>()
+        for (c in snap.children) {
+            val id = c.key ?: continue
+            val owner = c.str("studentId", "stuId")
+            if (owner != studentId) continue
+            list.add(
+                DoubtItem(
+                    id = id,
+                    studentId = owner,
+                    studentName = c.str("studentName"),
+                    admNo = c.str("admNo"),
+                    batch = c.str("batch"),
+                    subject = c.str("subject", default = "General"),
+                    chapter = c.str("chapter"),
+                    questionText = c.str("questionText", "question", "text"),
+                    questionImg = c.str("questionImg", "imageUrl", "fileUrl"),
+                    solutionText = c.str("solutionText", "answer", "reply", "teacherReply"),
+                    solutionImg = c.str("solutionImg", "answerImg", "solutionFile"),
+                    teacherName = c.str("teacherName", "answeredBy", "faculty"),
+                    status = c.str("status", default = "Open"),
+                    createdAt = c.lng("createdAt"),
+                    answeredAt = c.lng("answeredAt", "updatedAt")
+                )
+            )
+        }
+        return list.sortedByDescending { it.createdAt }
+    }
+
+    fun parseMcqTests(snap: DataSnapshot, myBatch: String): List<McqTest> {
+        val list = mutableListOf<McqTest>()
+        for (c in snap.children) {
+            val id = c.key ?: continue
+            val published = if (c.child("published").exists()) c.boolVal("published", default = true) else true
+            if (!published) continue
+            val batch = c.str("batch", "batchName", default = "All Batches")
+            if (!matchesBatch(batch, myBatch)) continue
+
+            val defaultPos = c.dbl("positiveMarks", "marksPerQuestion", default = 2.0)
+            val defaultNeg = c.dbl("negativeMarks", "negativeMarking", default = 0.5)
+            val questions = parseMcqQuestions(c.child("questions"), defaultPos, defaultNeg)
+
+            val totalMarks = c.dbl("totalMarks", default = 0.0).takeIf { it > 0 }
+                ?: (questions.sumOf { it.marks }.takeIf { it > 0 } ?: 100.0)
+
+            list.add(
+                McqTest(
+                    id = id,
+                    title = c.str("title", "name", default = "Online CBT Test"),
+                    subject = c.str("subject", default = "All Subjects"),
+                    batch = batch,
+                    instructions = c.str("instructions", "description"),
+                    durationMinutes = c.intVal("durationMinutes", "duration", "durationMin", default = 60).coerceAtLeast(1),
+                    totalMarks = totalMarks,
+                    positiveMarks = defaultPos,
+                    negativeMarks = defaultNeg,
+                    startAt = c.lng("startAt", "startTime", "scheduledAt"),
+                    endAt = c.lng("endAt", "endTime"),
+                    shuffleQuestions = if (c.child("shuffleQuestions").exists()) c.boolVal("shuffleQuestions", default = true) else true,
+                    resultPublished = c.boolVal("resultPublished", "resultsPublished", "showResult", default = false),
+                    published = published,
+                    questions = questions
+                )
+            )
+        }
+        return list.sortedByDescending { it.startAt }
+    }
+
+    private fun parseMcqQuestions(
+        node: DataSnapshot,
+        defaultMarks: Double,
+        defaultNeg: Double
+    ): List<McqQuestion> {
+        val list = mutableListOf<McqQuestion>()
+        var idx = 0
+        for (q in node.children) {
+            val qId = q.str("id", default = q.key ?: "q_$idx")
+            val options = mutableListOf<String>()
+            val optsNode = q.child("options")
+            if (optsNode.exists() && optsNode.childrenCount > 0) {
+                for (opt in optsNode.children) {
+                    options.add(opt.value?.toString()?.trim().orEmpty())
+                }
+            } else {
+                listOf("optA", "optB", "optC", "optD").forEach { key ->
+                    val v = q.str(key)
+                    if (v.isNotEmpty()) options.add(v)
+                }
+                if (options.isEmpty()) {
+                    listOf("a", "b", "c", "d").forEach { key ->
+                        val v = q.str(key)
+                        if (v.isNotEmpty()) options.add(v)
+                    }
+                }
+            }
+
+            val optionsHi = mutableListOf<String>()
+            val optsHiNode = q.child("optionsHi")
+            if (optsHiNode.exists()) {
+                for (opt in optsHiNode.children) {
+                    optionsHi.add(opt.value?.toString()?.trim().orEmpty())
+                }
+            }
+
+            val correctIdx = parseCorrectIndex(q)
+            val text = q.str("questionText", "question", "text", "q")
+            if (text.isNotEmpty() && options.isNotEmpty()) {
+                list.add(
+                    McqQuestion(
+                        id = qId,
+                        section = q.str("section", "subject", default = "General"),
+                        questionText = text,
+                        questionTextHi = q.str("questionTextHi", "questionHi"),
+                        imageUrl = q.str("imageUrl", "img"),
+                        options = options,
+                        optionsHi = optionsHi,
+                        correctIndex = correctIdx,
+                        explanation = q.str("explanation", "solution"),
+                        marks = q.dbl("marks", default = defaultMarks),
+                        negativeMarks = q.dbl("negativeMarks", default = defaultNeg)
+                    )
+                )
+            }
+            idx++
+        }
+        return list
+    }
+
+    private fun parseCorrectIndex(q: DataSnapshot): Int {
+        val raw = q.child("correctIndex").value
+            ?: q.child("correctOption").value
+            ?: q.child("answerIndex").value
+            ?: q.child("answer").value
+            ?: q.child("correct").value
+            ?: return -1
+        return when (raw) {
+            is Number -> raw.toInt()
+            is String -> {
+                val s = raw.trim().uppercase()
+                s.toIntOrNull() ?: when (s) {
+                    "A" -> 0
+                    "B" -> 1
+                    "C" -> 2
+                    "D" -> 3
+                    else -> -1
+                }
+            }
+            else -> -1
+        }
+    }
+
+    fun parseExamAttempts(snap: DataSnapshot, studentId: String): Map<String, ExamAttempt> {
+        val map = mutableMapOf<String, ExamAttempt>()
+        for (testNode in snap.children) {
+            val testId = testNode.key ?: continue
+            val attemptNode = testNode.child(studentId)
+            if (attemptNode.exists()) {
+                val answersMap = mutableMapOf<String, Int>()
+                for (a in attemptNode.child("answers").children) {
+                    val qId = a.key ?: continue
+                    val idx = when (val v = a.value) {
+                        is Number -> v.toInt()
+                        is String -> v.toIntOrNull()
+                        else -> null
+                    }
+                    if (idx != null) answersMap[qId] = idx
+                }
+                map[testId] = ExamAttempt(
+                    testId = testId,
+                    studentId = studentId,
+                    studentName = attemptNode.str("studentName"),
+                    admNo = attemptNode.str("admNo"),
+                    answers = answersMap,
+                    score = attemptNode.dbl("score", "marks"),
+                    totalMarks = attemptNode.dbl("totalMarks"),
+                    correctCount = attemptNode.intVal("correctCount", "correct"),
+                    wrongCount = attemptNode.intVal("wrongCount", "wrong"),
+                    unattemptedCount = attemptNode.intVal("unattemptedCount", "unattempted"),
+                    accuracy = attemptNode.dbl("accuracy"),
+                    tabSwitches = attemptNode.intVal("tabSwitches"),
+                    timeTakenSec = attemptNode.lng("timeTakenSec"),
+                    submittedAt = attemptNode.lng("submittedAt"),
+                    status = attemptNode.str("status", default = "Submitted")
+                )
+            }
+        }
+        return map
+    }
+
+    fun parseResults(snap: DataSnapshot, studentId: String): List<ExamResultEntry> {
+        val list = mutableListOf<ExamResultEntry>()
+        for (c in snap.children) {
+            val id = c.key ?: continue
+            val directStu = c.str("studentId", "stuId")
+            if (directStu == studentId) {
+                val score = c.dbl("score", "obtainedMarks", "marks")
+                val total = c.dbl("totalMarks", "maxMarks", default = 100.0).coerceAtLeast(1.0)
+                val pct = c.dbl("percentage", default = (score / total) * 100.0)
+                list.add(
+                    ExamResultEntry(
+                        id = id,
+                        testId = c.str("testId", "examId", default = id),
+                        testTitle = c.str("testTitle", "examName", "title", default = "Exam Result"),
+                        studentId = studentId,
+                        score = score,
+                        totalMarks = total,
+                        percentage = pct,
+                        accuracy = c.dbl("accuracy", default = pct),
+                        rank = c.intVal("rank"),
+                        totalStudents = c.intVal("totalStudents"),
+                        correctCount = c.intVal("correctCount", "correct"),
+                        wrongCount = c.intVal("wrongCount", "wrong"),
+                        unattemptedCount = c.intVal("unattemptedCount", "unattempted"),
+                        published = if (c.child("published").exists()) c.boolVal("published", default = true) else true,
+                        date = c.str("date", "createdAt")
+                    )
+                )
+            } else if (c.child(studentId).exists()) {
+                val r = c.child(studentId)
+                val score = r.dbl("score", "obtainedMarks", "marks")
+                val total = r.dbl("totalMarks", "maxMarks", default = 100.0).coerceAtLeast(1.0)
+                val pct = r.dbl("percentage", default = (score / total) * 100.0)
+                list.add(
+                    ExamResultEntry(
+                        id = "${id}_$studentId",
+                        testId = id,
+                        testTitle = r.str("testTitle", "examName", "title", default = c.str("title", default = "Exam Result")),
+                        studentId = studentId,
+                        score = score,
+                        totalMarks = total,
+                        percentage = pct,
+                        accuracy = r.dbl("accuracy", default = pct),
+                        rank = r.intVal("rank"),
+                        totalStudents = r.intVal("totalStudents"),
+                        correctCount = r.intVal("correctCount", "correct"),
+                        wrongCount = r.intVal("wrongCount", "wrong"),
+                        unattemptedCount = r.intVal("unattemptedCount", "unattempted"),
+                        published = if (r.child("published").exists()) r.boolVal("published", default = true) else true,
+                        date = r.str("date", "createdAt")
+                    )
+                )
+            }
+        }
+        return list.sortedByDescending { it.date }
+    }
+
+    fun parseNotifications(snap: DataSnapshot, myBatch: String): List<NoticeItem> {
+        val list = mutableListOf<NoticeItem>()
+        for (c in snap.children) {
+            val id = c.key ?: continue
+            val batch = c.str("batch", "targetBatch", default = "All Batches")
+            if (!matchesBatch(batch, myBatch)) continue
+            list.add(
+                NoticeItem(
+                    id = id,
+                    title = c.str("title", "heading", default = "Notice"),
+                    message = c.str("message", "body", "description", "text"),
+                    category = c.str("category", "type", default = "Notice"),
+                    batch = batch,
+                    date = c.str("date", "dateStr"),
+                    createdAt = c.lng("createdAt", "timestamp"),
+                    urgent = c.boolVal("urgent", "important", default = false)
+                )
+            )
+        }
+        return list.sortedByDescending { it.createdAt }
+    }
+
+    fun parseFeePayments(snap: DataSnapshot, studentId: String): List<FeePayment> {
+        val list = mutableListOf<FeePayment>()
+        for (c in snap.children) {
+            val id = c.key ?: continue
+            val owner = c.str("studentId", "stuId")
+            if (owner != studentId) continue
+            list.add(
+                FeePayment(
+                    id = id,
+                    receiptNo = c.str("receiptNo", "receipt", default = id),
+                    studentId = owner,
+                    amount = c.dbl("amount", "paidAmount"),
+                    mode = c.str("mode", "paymentMode", default = "Cash"),
+                    date = c.str("date", "paidDate"),
+                    remarks = c.str("remarks", "note"),
+                    createdAt = c.lng("createdAt", "timestamp")
+                )
+            )
+        }
+        return list.sortedByDescending { it.createdAt }
+    }
+
+    fun parseLessonPlans(snap: DataSnapshot, myBatch: String): List<LessonPlanItem> {
+        val list = mutableListOf<LessonPlanItem>()
+        for (c in snap.children) {
+            val id = c.key ?: continue
+            val batch = c.str("batch", "batchName", default = "All Batches")
+            if (!matchesBatch(batch, myBatch)) continue
+            list.add(
+                LessonPlanItem(
+                    id = id,
+                    subject = c.str("subject", default = "General"),
+                    chapter = c.str("chapter", "unit", "title", default = "Chapter"),
+                    topic = c.str("topic", "description"),
+                    batch = batch,
+                    status = c.str("status", default = "Planned"),
+                    targetDate = c.str("targetDate", "date")
+                )
+            )
+        }
+        return list
+    }
+
+    fun parseStudyGoals(snap: DataSnapshot): List<StudyGoal> {
+        val list = mutableListOf<StudyGoal>()
+        for (c in snap.children) {
+            val id = c.key ?: continue
+            val task = c.str("task", "title")
+            if (task.isEmpty()) continue
+            list.add(
+                StudyGoal(
+                    id = id,
+                    subject = c.str("subject", default = "General"),
+                    task = task,
+                    targetDate = c.str("targetDate", "date"),
+                    done = c.boolVal("done", "completed", default = false)
+                )
+            )
+        }
+        return list.sortedBy { it.done }
+    }
+
+    fun matchesBatch(itemBatch: String, myBatch: String): Boolean {
+        val cleanItem = itemBatch.trim()
+        if (cleanItem.isEmpty() ||
+            cleanItem.equals("All Batches", ignoreCase = true) ||
+            cleanItem.equals("All", ignoreCase = true) ||
+            myBatch.isBlank()
+        ) {
+            return true
+        }
+        return cleanItem.equals(myBatch.trim(), ignoreCase = true)
+    }
+}
