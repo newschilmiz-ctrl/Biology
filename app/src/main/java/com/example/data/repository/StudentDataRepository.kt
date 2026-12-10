@@ -533,6 +533,18 @@ class StudentDataRepository(
         }
     }
 
+    suspend fun updateStudentPhotoUrl(photoUrl: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            requireActiveSession()
+            require(photoUrl.startsWith("http")) { "Invalid photo URL." }
+            tenantNode(currentTenantId)
+                .child("students")
+                .child(currentStudentId)
+                .child("photoUrl")
+                .setValueAwait(photoUrl)
+        }
+    }
+
     private fun requireActiveSession() {
         require(currentTenantId.isNotBlank() && currentStudentId.isNotBlank()) {
             "Active student session required."

@@ -20,8 +20,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Schedule
@@ -76,10 +78,12 @@ import kotlin.math.roundToInt
 @Composable
 fun ExamsAndResultsScreen(
     snapshot: StudentPortalSnapshot,
+    activeReminderKeys: Set<String>,
     initialTab: Int = 0,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     onOpenExam: (McqTest) -> Unit,
+    onToggleExamReminder: (McqTest) -> Unit,
     onOpenFeeLedger: () -> Unit
 ) {
     val ext = LocalYouNexColors.current
@@ -98,6 +102,9 @@ fun ExamsAndResultsScreen(
     }
 
     var reviewPair by remember { mutableStateOf<Pair<McqTest, ExamAttempt>?>(null) }
+    val mistakes = remember(snapshot.mcqTests, snapshot.examAttempts) {
+        buildMistakeEntries(snapshot)
+    }
 
     PullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -105,7 +112,7 @@ fun ExamsAndResultsScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Compact Segmented Bar
+            // Compact 3-Pill Segmented Bar: Tests | Results | Mistakes
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -119,97 +126,80 @@ fun ExamsAndResultsScreen(
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     ExamSegmentPill(
-                        label = "${s.tabOnlineTests} (${snapshot.mcqTests.size})",
+                        label = if (s.isHindi) "टेस्ट (${snapshot.mcqTests.size})" else "Tests (${snapshot.mcqTests.size})",
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
                         modifier = Modifier.weight(1f).testTag("exams_tab_tests")
                     )
                     ExamSegmentPill(
-                        label = s.tabResults,
+                        label = if (s.isHindi) "परिणाम" else "Results",
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        modifier = Modifier.weight(1f).testTag("exams_tab_results")
+                        modifier = Modifier.weight(0.95f).testTag("exams_tab_results")
+                    )
+                    ExamSegmentPill(
+                        label = if (s.isHindi) "गलतियाँ (${mistakes.size})" else "Mistakes (${mistakes.size})",
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        modifier = Modifier.weight(1.1f).testTag("exams_tab_mistakes")
                     )
                 }
             }
 
-            if (selectedTab == 0) {
-                if (snapshot.isFeeLocked) {
-                    Box(modifier = Modifier.padding(12.dp)) {
-                        FeeLockedCard(dueAmount = snapshot.dueFee, onViewFeeLedger = onOpenFeeLedger)
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (snapshot.mcqTests.isEmpty()) {
-                            item {
-                                EmptyStateCard(
-                                    icon = Icons.Rounded.Quiz,
-                                    title = s.tabOnlineTests,
-                                    subtitle = s.noExams
-                                )
-                            }
-                        } else {
-                            items(snapshot.mcqTests, key = { it.id }) { test ->
-                                val attempt = snapshot.examAttempts[test.id]
-                                McqTestCard(
-                                    test = test,
-                                    attempt = attempt,
-                                    nowMs = nowMs,
-                                    onAction = { onOpenExam(test) }
-                                )
-                            }
-                        }
-                        item { Spacer(Modifier.height(6.dp)) }
-                    }
-                }
-            } else {
-                val publishedAttemptCards = remember(snapshot.mcqTests, snapshot.examAttempts) {
-                    snapshot.mcqTests.mapNotNull { test ->
-                        val att = snapshot.examAttempts[test.id]
-                        if (att != null && test.resultPublished) test to att else null
-                    }
-                }
-                val publishedResults = remember(snapshot.results) {
-                    snapshot.results.filter { it.published }
-                }
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (publishedResults.isEmpty() && publishedAttemptCards.isEmpty()) {
-                        item {
-                            EmptyStateCard(
-                                icon = Icons.Rounded.EmojiEvents,
-                                title = s.tabResults,
-                                subtitle = s.noResults
-                            )
+            when (selectedTab) {
+                0 -> {
+                    if (snapshot.isFeeLocked) {
+                        Box(modifier = Modifier.padding(12.dp)) {
+                            FeeLockedCard(dueAmount = snapshot.dueFee, onViewFeeLedger = onOpenFeeLedger)
                         }
                     } else {
-                        items(publishedResults, key = { it.id }) { res ->
-                            val matchingTest = snapshot.mcqTests.find { it.id == res.testId }
-                            val matchingAttempt = snapshot.examAttempts[res.testId]
-                            PublishedResultCard(
-                                result = res,
-                                canReviewSolutions = matchingTest != null && matchingAttempt != null && matchingTest.questions.isNotEmpty(),
-                                onReviewSolutions = {
-                                    if (matchingTest != null && matchingAttempt != null) {
-                                        reviewPair = matchingTest to matchingAttempt
-                                    }
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (snapshot.mcqTests.isEmpty()) {
+                                item {
+                                    EmptyStateCard(
+                                        icon = Icons.Rounded.Quiz,
+                                        title = s.tabOnlineTests,
+                                        subtitle = s.noExams
+                                    )
                                 }
-                            )
+                            } else {
+                                items(snapshot.mcqTests, key = { it.id }) { test ->
+                                    val attempt = snapshot.examAttempts[test.id]
+                                    val hasReminder = "exam_${test.id}" in activeReminderKeys
+                                    McqTestCard(
+                                        test = test,
+                                        attempt = attempt,
+                                        nowMs = nowMs,
+                                        hasReminder = hasReminder,
+                                        onToggleReminder = { onToggleExamReminder(test) },
+                                        onAction = { onOpenExam(test) }
+                                    )
+                                }
+                            }
+                            item { Spacer(Modifier.height(6.dp)) }
                         }
+                    }
+                }
 
-                        val existingTestIds = publishedResults.map { it.testId }.toSet()
-                        val extraAttempts = publishedAttemptCards.filter { it.first.id !in existingTestIds }
-                        items(extraAttempts, key = { it.first.id }) { (test, attempt) ->
+                1 -> {
+                    val publishedAttemptCards = remember(snapshot.mcqTests, snapshot.examAttempts) {
+                        snapshot.mcqTests.mapNotNull { test ->
+                            val att = snapshot.examAttempts[test.id]
+                            if (att != null && test.resultPublished) test to att else null
+                        }
+                    }
+                    val publishedResults = remember(snapshot.results) {
+                        snapshot.results.filter { it.published }
+                    }
+                    val existingTestIds = remember(publishedResults) { publishedResults.map { it.testId }.toSet() }
+                    val extraSyntheticResults = remember(publishedAttemptCards, existingTestIds) {
+                        publishedAttemptCards.filter { it.first.id !in existingTestIds }.map { (test, attempt) ->
                             val pct = if (attempt.totalMarks > 0) (attempt.score / attempt.totalMarks) * 100.0 else 0.0
-                            val synthetic = ExamResultEntry(
+                            ExamResultEntry(
                                 id = test.id,
                                 testId = test.id,
                                 testTitle = test.title,
@@ -224,14 +214,54 @@ fun ExamsAndResultsScreen(
                                 published = true,
                                 date = formatEpochShort(attempt.submittedAt)
                             )
-                            PublishedResultCard(
-                                result = synthetic,
-                                canReviewSolutions = test.questions.isNotEmpty(),
-                                onReviewSolutions = { reviewPair = test to attempt }
-                            )
                         }
                     }
-                    item { Spacer(Modifier.height(6.dp)) }
+                    val allDisplayResults = remember(publishedResults, extraSyntheticResults) {
+                        publishedResults + extraSyntheticResults
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (allDisplayResults.isEmpty()) {
+                            item {
+                                EmptyStateCard(
+                                    icon = Icons.Rounded.EmojiEvents,
+                                    title = s.tabResults,
+                                    subtitle = s.noResults
+                                )
+                            }
+                        } else {
+                            // Feature #3: Subject-Wise Performance & Score Trend Analytics Card
+                            item {
+                                PerformanceAnalyticsCard(
+                                    results = allDisplayResults,
+                                    snapshot = snapshot
+                                )
+                            }
+                            items(allDisplayResults, key = { it.id }) { res ->
+                                val matchingTest = snapshot.mcqTests.find { it.id == res.testId }
+                                val matchingAttempt = snapshot.examAttempts[res.testId]
+                                PublishedResultCard(
+                                    result = res,
+                                    canReviewSolutions = matchingTest != null && matchingAttempt != null && matchingTest.questions.isNotEmpty(),
+                                    onReviewSolutions = {
+                                        if (matchingTest != null && matchingAttempt != null) {
+                                            reviewPair = matchingTest to matchingAttempt
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                        item { Spacer(Modifier.height(6.dp)) }
+                    }
+                }
+
+                2 -> {
+                    // Feature #1: Auto Mistake Notebook
+                    MistakeNotebookSection(mistakes = mistakes)
                 }
             }
         }
@@ -281,6 +311,8 @@ private fun McqTestCard(
     test: McqTest,
     attempt: ExamAttempt?,
     nowMs: Long,
+    hasReminder: Boolean,
+    onToggleReminder: () -> Unit,
     onAction: () -> Unit
 ) {
     val ext = LocalYouNexColors.current
@@ -357,24 +389,55 @@ private fun McqTestCard(
             else -> if (s.isHindi) "परीक्षा समाप्त" else "Exam Ended"
         }
 
-        Button(
-            onClick = onAction,
-            enabled = attempt != null || phase != ExamPhase.ENDED,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(38.dp)
-                .testTag("open_exam_${test.id}"),
-            shape = RoundedCornerShape(9.dp),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            val icon = when {
-                attempt != null -> Icons.AutoMirrored.Rounded.ReceiptLong
-                phase == ExamPhase.UPCOMING -> Icons.Rounded.Schedule
-                else -> Icons.Rounded.PlayArrow
+            Button(
+                onClick = onAction,
+                enabled = attempt != null || phase != ExamPhase.ENDED,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(38.dp)
+                    .testTag("open_exam_${test.id}"),
+                shape = RoundedCornerShape(9.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+            ) {
+                val icon = when {
+                    attempt != null -> Icons.AutoMirrored.Rounded.ReceiptLong
+                    phase == ExamPhase.UPCOMING -> Icons.Rounded.Schedule
+                    else -> Icons.Rounded.PlayArrow
+                }
+                Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(ctaLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             }
-            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(ctaLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+
+            if (attempt == null && phase == ExamPhase.UPCOMING) {
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (hasReminder) ext.warningSoft else ext.primarySoft,
+                    border = BorderStroke(
+                        1.dp,
+                        if (hasReminder) ext.warning.copy(alpha = 0.45f) else ext.cardBorder
+                    ),
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .clickable(onClick = onToggleReminder)
+                        .testTag("remind_exam_${test.id}")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (hasReminder) Icons.Rounded.NotificationsActive else Icons.Outlined.NotificationsNone,
+                            contentDescription = if (hasReminder) "Cancel Exam Reminder" else "Set Exam Reminder",
+                            tint = if (hasReminder) ext.warning else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }

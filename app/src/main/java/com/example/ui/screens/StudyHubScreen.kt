@@ -34,12 +34,15 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -83,16 +86,21 @@ import com.example.ui.i18n.LocalStrings
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.LocalYouNexColors
 import com.example.ui.theme.RoyalBlue
+import com.example.util.OfflineNoteRecord
+import com.example.util.OfflineNotesManager
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StudyHubScreen(
     snapshot: StudentPortalSnapshot,
+    offlineNotes: List<OfflineNoteRecord>,
+    downloadingMaterialIds: Set<String>,
     initialTab: Int = 0,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     onOpenPdfInApp: (PdfViewerTarget) -> Unit,
     onDownloadNote: (StudyMaterial) -> Unit,
+    onDeleteOfflineNote: (String) -> Unit,
     onToggleBookmark: (String, Boolean) -> Unit,
     onToggleChapterRevised: (String, Boolean) -> Unit,
     onAddStudyGoal: (String, String, String) -> Unit,
@@ -129,9 +137,23 @@ fun StudyHubScreen(
         }
     }
 
+    val offlineById = remember(offlineNotes) { offlineNotes.associateBy { it.materialId } }
+
     fun openMaterialInApp(mat: StudyMaterial) {
+        val localRec = offlineById[mat.id]
+        val subtitle = listOf(mat.subject, mat.chapter).filter { it.isNotBlank() }.joinToString(" • ")
+        if (localRec != null) {
+            onOpenPdfInApp(
+                PdfViewerTarget(
+                    title = mat.title,
+                    subtitle = subtitle,
+                    url = mat.fileUrl,
+                    localPath = localRec.localPath
+                )
+            )
+            return
+        }
         if (CryptoUtils.safeHttpUrl(mat.fileUrl) != null) {
-            val subtitle = listOf(mat.subject, mat.chapter).filter { it.isNotBlank() }.joinToString(" • ")
             onOpenPdfInApp(PdfViewerTarget(title = mat.title, subtitle = subtitle, url = mat.fileUrl))
         } else {
             onShowMessage(
@@ -147,7 +169,7 @@ fun StudyHubScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Compact Segmented Filter Bar
+            // Compact 4-Pill Segmented Bar: Notes | Syllabus | Saved | Offline
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -158,25 +180,31 @@ fun StudyHubScreen(
             ) {
                 Row(
                     modifier = Modifier.padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     StudyTabPill(
-                        label = "${s.tabPdfNotes} (${snapshot.materials.size})",
+                        label = if (s.isHindi) "नोट्स (${snapshot.materials.size})" else "Notes (${snapshot.materials.size})",
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
-                        modifier = Modifier.weight(1.2f).testTag("study_tab_notes")
+                        modifier = Modifier.weight(1.05f).testTag("study_tab_notes")
                     )
                     StudyTabPill(
-                        label = s.tabSyllabusGoals,
+                        label = if (s.isHindi) "सिलेबस" else "Syllabus",
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        modifier = Modifier.weight(0.95f).testTag("study_tab_syllabus")
+                        modifier = Modifier.weight(0.9f).testTag("study_tab_syllabus")
                     )
                     StudyTabPill(
-                        label = "${s.tabSavedLibrary} (${savedMaterials.size})",
+                        label = if (s.isHindi) "सेव (${savedMaterials.size})" else "Saved (${savedMaterials.size})",
                         selected = selectedTab == 2,
                         onClick = { selectedTab = 2 },
-                        modifier = Modifier.weight(1f).testTag("study_tab_saved")
+                        modifier = Modifier.weight(0.95f).testTag("study_tab_saved")
+                    )
+                    StudyTabPill(
+                        label = if (s.isHindi) "ऑफ़लाइन (${offlineNotes.size})" else "Offline (${offlineNotes.size})",
+                        selected = selectedTab == 3,
+                        onClick = { selectedTab = 3 },
+                        modifier = Modifier.weight(1.08f).testTag("study_tab_offline")
                     )
                 }
             }
@@ -244,6 +272,8 @@ fun StudyHubScreen(
                                     MaterialNoteCard(
                                         material = mat,
                                         isBookmarked = mat.id in snapshot.bookmarkedMaterialIds,
+                                        isDownloadedOffline = offlineById.containsKey(mat.id),
+                                        isDownloading = mat.id in downloadingMaterialIds,
                                         onOpen = { openMaterialInApp(mat) },
                                         onDownload = { onDownloadNote(mat) },
                                         onToggleBookmark = {
@@ -486,6 +516,8 @@ fun StudyHubScreen(
                                     MaterialNoteCard(
                                         material = mat,
                                         isBookmarked = true,
+                                        isDownloadedOffline = offlineById.containsKey(mat.id),
+                                        isDownloading = mat.id in downloadingMaterialIds,
                                         onOpen = { openMaterialInApp(mat) },
                                         onDownload = { onDownloadNote(mat) },
                                         onToggleBookmark = { onToggleBookmark(mat.id, true) }
@@ -494,6 +526,79 @@ fun StudyHubScreen(
                             }
                             item { Spacer(Modifier.height(6.dp)) }
                         }
+                    }
+                }
+
+                3 -> {
+                    // 100% Offline Downloaded Notes Manager Tab
+                    val totalSizeBytes = remember(offlineNotes) { offlineNotes.sumOf { it.sizeBytes } }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        if (offlineNotes.isNotEmpty()) {
+                            item {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = ext.successSoft,
+                                    border = BorderStroke(1.dp, ext.success.copy(alpha = 0.25f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Rounded.OfflinePin, contentDescription = null, tint = ext.success, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = if (s.isHindi) "${offlineNotes.size} नोट्स बिना इंटरनेट के उपलब्ध" else "${offlineNotes.size} notes ready without internet",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = ext.success,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        }
+                                        Text(
+                                            text = OfflineNotesManager.formatFileSize(totalSizeBytes),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ext.success,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (offlineNotes.isEmpty()) {
+                            item {
+                                EmptyStateCard(
+                                    icon = Icons.Rounded.OfflinePin,
+                                    title = if (s.isHindi) "ऑफ़लाइन डाउनलोड्स" else "Offline Downloads",
+                                    subtitle = if (s.isHindi) "किसी भी नोट्स पर डाउनलोड आइकन दबाएं — वे यहाँ बिना इंटरनेट के खुलेंगे।" else "Tap the download icon on any note to save it here for 100% offline reading."
+                                )
+                            }
+                        } else {
+                            items(offlineNotes, key = { it.materialId }) { rec ->
+                                OfflineNoteCard(
+                                    record = rec,
+                                    onOpen = {
+                                        val sub = listOf(rec.subject, rec.chapter).filter { it.isNotBlank() }.joinToString(" • ")
+                                        onOpenPdfInApp(
+                                            PdfViewerTarget(
+                                                title = rec.title,
+                                                subtitle = sub,
+                                                url = rec.sourceUrl,
+                                                localPath = rec.localPath
+                                            )
+                                        )
+                                    },
+                                    onDelete = { onDeleteOfflineNote(rec.materialId) }
+                                )
+                            }
+                        }
+                        item { Spacer(Modifier.height(6.dp)) }
                     }
                 }
             }
@@ -640,6 +745,8 @@ private fun CompactFilterPill(
 private fun MaterialNoteCard(
     material: StudyMaterial,
     isBookmarked: Boolean,
+    isDownloadedOffline: Boolean,
+    isDownloading: Boolean,
     onOpen: () -> Unit,
     onDownload: () -> Unit,
     onToggleBookmark: () -> Unit
@@ -712,23 +819,31 @@ private fun MaterialNoteCard(
 
             Spacer(Modifier.width(6.dp))
 
-            // Download Note Icon Button (distinct soft background & comfortable spacing)
+            // Offline Download Icon Button
             Surface(
                 shape = RoundedCornerShape(9.dp),
-                color = ext.primarySoft,
+                color = if (isDownloadedOffline) ext.successSoft else ext.primarySoft,
                 modifier = Modifier
                     .size(38.dp)
                     .clip(RoundedCornerShape(9.dp))
-                    .clickable(onClick = onDownload)
+                    .clickable(enabled = !isDownloading, onClick = onDownload)
                     .testTag("download_material_${material.id}")
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Download,
-                        contentDescription = "Download Note",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(19.dp)
-                    )
+                    if (isDownloading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (isDownloadedOffline) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                            contentDescription = if (isDownloadedOffline) "Saved Offline" else "Download Note Offline",
+                            tint = if (isDownloadedOffline) ext.success else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                 }
             }
 
@@ -750,6 +865,95 @@ private fun MaterialNoteCard(
                         imageVector = if (isBookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                         contentDescription = "Bookmark",
                         tint = if (isBookmarked) ext.warning else ext.textMuted,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflineNoteCard(
+    record: OfflineNoteRecord,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val ext = LocalYouNexColors.current
+    YouNexCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("offline_note_${record.materialId}"),
+        onClick = onOpen,
+        contentPadding = 10.dp
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(ext.successSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Rounded.OfflinePin,
+                    contentDescription = "Open Offline",
+                    tint = ext.success,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = record.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ext.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    if (record.subject.isNotBlank()) {
+                        StatusPill(record.subject, ext.primarySoft, MaterialTheme.colorScheme.primary)
+                    }
+                    StatusPill(
+                        OfflineNotesManager.formatFileSize(record.sizeBytes),
+                        ext.successSoft,
+                        ext.success
+                    )
+                    if (record.chapter.isNotBlank()) {
+                        Text(
+                            text = record.chapter,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.width(6.dp))
+            Surface(
+                shape = RoundedCornerShape(9.dp),
+                color = ext.dangerSoft,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .clickable(onClick = onDelete)
+                    .testTag("delete_offline_${record.materialId}")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.DeleteOutline,
+                        contentDescription = "Delete Offline File",
+                        tint = ext.danger,
                         modifier = Modifier.size(19.dp)
                     )
                 }

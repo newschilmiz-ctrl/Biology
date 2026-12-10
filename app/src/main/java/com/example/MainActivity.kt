@@ -1,17 +1,27 @@
 package com.example
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -39,6 +49,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LightMode
@@ -65,6 +76,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -83,6 +95,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
+import com.example.data.model.HomeworkItem
+import com.example.data.model.InstituteMatch
+import com.example.data.model.McqTest
 import com.example.data.model.StudyMaterial
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.i18n.LocalStrings
@@ -103,6 +118,7 @@ import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.StudyHubScreen
 import com.example.ui.theme.LocalYouNexColors
 import com.example.ui.theme.YouNexStudentTheme
+import com.example.util.OfflineNoteRecord
 import com.example.util.QrAndPdfUtils
 import com.example.viewmodel.AuthGateState
 import com.example.viewmodel.CbtExamViewModel
@@ -143,8 +159,16 @@ class MainActivity : ComponentActivity() {
             val snackbarMsg by portalVm.snackbarMessage.collectAsStateWithLifecycle()
             val uploadProgress by portalVm.uploadProgress.collectAsStateWithLifecycle()
             val isRefreshing by portalVm.isRefreshing.collectAsStateWithLifecycle()
+            val isOnline by portalVm.isOnline.collectAsStateWithLifecycle()
+            val offlineNotes by portalVm.offlineNotes.collectAsStateWithLifecycle()
+            val downloadingMaterialIds by portalVm.downloadingMaterialIds.collectAsStateWithLifecycle()
+            val activeReminderKeys by portalVm.activeReminderKeys.collectAsStateWithLifecycle()
+            val availableInstitutes by portalVm.availableInstitutes.collectAsStateWithLifecycle()
+            val isLoadingInstitutes by portalVm.isLoadingInstitutes.collectAsStateWithLifecycle()
+            val photoUploading by portalVm.photoUploading.collectAsStateWithLifecycle()
 
             var activePdfTarget by remember { mutableStateOf<PdfViewerTarget?>(null) }
+            var pendingReminderAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
             DisposableEffect(session.darkTheme) {
                 enableEdgeToEdge(
@@ -167,7 +191,36 @@ class MainActivity : ComponentActivity() {
                     val context = LocalContext.current
                     val strings = LocalStrings.current
 
-                    fun triggerNoteDownload(title: String, url: String) {
+                    val notifPermissionLauncher = rememberLauncherForActivityResult(
+                        contract = ActivityResultContracts.RequestPermission()
+                    ) { granted ->
+                        if (granted) {
+                            pendingReminderAction?.invoke()
+                        } else {
+                            portalVm.showMessage(
+                                if (strings.isHindi) "रिमाइंडर पाने के लिए नोटिफिकेशन अनुमति चालू करें।"
+                                else "Allow notifications to receive exam & homework reminders."
+                            )
+                        }
+                        pendingReminderAction = null
+                    }
+
+                    fun runWithNotificationPermission(action: () -> Unit) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            val granted = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (!granted) {
+                                pendingReminderAction = action
+                                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                return
+                            }
+                        }
+                        action()
+                    }
+
+                    fun triggerPublicPdfDownload(title: String, url: String) {
                         QrAndPdfUtils.downloadNoteToDevice(context, title, url).fold(
                             onSuccess = {
                                 portalVm.showMessage(
@@ -231,7 +284,7 @@ class MainActivity : ComponentActivity() {
                                 pdf != null -> {
                                     InAppPdfViewerScreen(
                                         target = pdf,
-                                        onDownloadClick = { triggerNoteDownload(pdf.title, pdf.url) },
+                                        onDownloadClick = { triggerPublicPdfDownload(pdf.title, pdf.url) },
                                         onClose = { activePdfTarget = null }
                                     )
                                 }
@@ -239,6 +292,13 @@ class MainActivity : ComponentActivity() {
                                 else -> {
                                     MainStudentScaffold(
                                         snapshot = portalState,
+                                        isOnline = isOnline,
+                                        offlineNotes = offlineNotes,
+                                        downloadingMaterialIds = downloadingMaterialIds,
+                                        activeReminderKeys = activeReminderKeys,
+                                        availableInstitutes = availableInstitutes,
+                                        isLoadingInstitutes = isLoadingInstitutes,
+                                        photoUploading = photoUploading,
                                         isDarkTheme = session.darkTheme,
                                         isRefreshing = isRefreshing,
                                         uploadProgress = uploadProgress,
@@ -250,16 +310,26 @@ class MainActivity : ComponentActivity() {
                                         onToggleLanguage = portalVm::toggleLanguage,
                                         onToggleDarkTheme = portalVm::toggleDarkTheme,
                                         onOpenPdfInApp = { target -> activePdfTarget = target },
-                                        onDownloadNote = { mat -> triggerNoteDownload(mat.title, mat.fileUrl) },
+                                        onDownloadNoteOffline = portalVm::downloadMaterialOffline,
+                                        onDeleteOfflineNote = portalVm::deleteOfflineNote,
                                         onToggleBookmark = portalVm::toggleBookmark,
                                         onToggleChapterRevised = portalVm::toggleChapterRevised,
                                         onAddStudyGoal = portalVm::addStudyGoal,
                                         onToggleStudyGoal = portalVm::toggleStudyGoal,
                                         onDeleteStudyGoal = portalVm::deleteStudyGoal,
+                                        onToggleHomeworkReminder = { hw ->
+                                            runWithNotificationPermission { portalVm.toggleHomeworkReminder(hw) }
+                                        },
                                         onSubmitHomework = portalVm::submitHomework,
                                         onAskDoubt = portalVm::askDoubt,
                                         onReopenDoubt = portalVm::reopenDoubt,
                                         onOpenExam = { test -> cbtVm.openExam(test, session.studentId) },
+                                        onToggleExamReminder = { test ->
+                                            runWithNotificationPermission { portalVm.toggleExamReminder(test) }
+                                        },
+                                        onRefreshInstitutes = { portalVm.loadAvailableInstitutes() },
+                                        onSwitchInstitute = portalVm::switchInstitute,
+                                        onUpdateStudentPhoto = portalVm::updateStudentPhoto,
                                         onRequestAttendanceCorrection = portalVm::requestAttendanceCorrection,
                                         onOpenSetPassword = portalVm::openSetPasswordSheet,
                                         onDismissSetPassword = portalVm::dismissSetPasswordSheet,
@@ -281,6 +351,13 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MainStudentScaffold(
     snapshot: com.example.data.model.StudentPortalSnapshot,
+    isOnline: Boolean,
+    offlineNotes: List<OfflineNoteRecord>,
+    downloadingMaterialIds: Set<String>,
+    activeReminderKeys: Set<String>,
+    availableInstitutes: List<InstituteMatch>,
+    isLoadingInstitutes: Boolean,
+    photoUploading: Boolean,
     isDarkTheme: Boolean,
     isRefreshing: Boolean,
     uploadProgress: Float?,
@@ -292,16 +369,22 @@ private fun MainStudentScaffold(
     onToggleLanguage: () -> Unit,
     onToggleDarkTheme: () -> Unit,
     onOpenPdfInApp: (PdfViewerTarget) -> Unit,
-    onDownloadNote: (StudyMaterial) -> Unit,
+    onDownloadNoteOffline: (StudyMaterial) -> Unit,
+    onDeleteOfflineNote: (String) -> Unit,
     onToggleBookmark: (String, Boolean) -> Unit,
     onToggleChapterRevised: (String, Boolean) -> Unit,
     onAddStudyGoal: (String, String, String) -> Unit,
     onToggleStudyGoal: (String, Boolean) -> Unit,
     onDeleteStudyGoal: (String) -> Unit,
-    onSubmitHomework: (String, String, android.net.Uri?, (Boolean) -> Unit) -> Unit,
-    onAskDoubt: (String, String, String, android.net.Uri?, (Boolean) -> Unit) -> Unit,
+    onToggleHomeworkReminder: (HomeworkItem) -> Unit,
+    onSubmitHomework: (String, String, Uri?, (Boolean) -> Unit) -> Unit,
+    onAskDoubt: (String, String, String, Uri?, (Boolean) -> Unit) -> Unit,
     onReopenDoubt: (String) -> Unit,
-    onOpenExam: (com.example.data.model.McqTest) -> Unit,
+    onOpenExam: (McqTest) -> Unit,
+    onToggleExamReminder: (McqTest) -> Unit,
+    onRefreshInstitutes: () -> Unit,
+    onSwitchInstitute: (InstituteMatch, (Boolean) -> Unit) -> Unit,
+    onUpdateStudentPhoto: (Uri) -> Unit,
     onRequestAttendanceCorrection: (String, String, String, (Boolean) -> Unit) -> Unit,
     onOpenSetPassword: () -> Unit,
     onDismissSetPassword: () -> Unit,
@@ -311,6 +394,7 @@ private fun MainStudentScaffold(
 ) {
     val ext = LocalYouNexColors.current
     val s = LocalStrings.current
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
@@ -320,9 +404,25 @@ private fun MainStudentScaffold(
     var profileSubSection by remember { mutableStateOf(ProfileSubSection.MENU) }
     var showQrIdSheet by remember { mutableStateOf(false) }
     var showNoticesSheet by remember { mutableStateOf(false) }
+    var lastBackPressMs by remember { mutableLongStateOf(0L) }
 
+    // Non-Home tabs return to Home first
     BackHandler(enabled = currentTab != MainTab.HOME) {
         currentTab = MainTab.HOME
+    }
+
+    // Double-Back to Exit on Home Tab
+    BackHandler(enabled = currentTab == MainTab.HOME) {
+        val now = System.currentTimeMillis()
+        if (now - lastBackPressMs < 2000L) {
+            (context as? ComponentActivity)?.finish()
+        } else {
+            lastBackPressMs = now
+            onShowMessage(
+                if (s.isHindi) "बाहर निकलने के लिए फिर से बैक दबाएं"
+                else "Press back again to exit"
+            )
+        }
     }
 
     LaunchedEffect(snackbarMessage) {
@@ -375,22 +475,31 @@ private fun MainStudentScaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
-                    StudentTopAppBar(
-                        instituteName = snapshot.tenantMeta.name.ifBlank { "You Nex Student" },
-                        logoUrl = snapshot.tenantMeta.logoUrl,
-                        studentPhotoUrl = snapshot.student.photoUrl,
-                        studentInitial = snapshot.student.name.firstOrNull()?.uppercase() ?: "S",
-                        noticeCount = snapshot.notifications.size,
-                        isHindi = s.isHindi,
-                        isDarkTheme = isDarkTheme,
-                        onToggleLanguage = onToggleLanguage,
-                        onToggleDarkTheme = onToggleDarkTheme,
-                        onOpenNotices = { showNoticesSheet = true },
-                        onOpenProfile = {
-                            profileSubSection = ProfileSubSection.MENU
-                            currentTab = MainTab.PROFILE
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        StudentTopAppBar(
+                            instituteName = snapshot.tenantMeta.name.ifBlank { "You Nex Student" },
+                            logoUrl = snapshot.tenantMeta.logoUrl,
+                            studentPhotoUrl = snapshot.student.photoUrl,
+                            studentInitial = snapshot.student.name.firstOrNull()?.uppercase() ?: "S",
+                            noticeCount = snapshot.notifications.size,
+                            isHindi = s.isHindi,
+                            isDarkTheme = isDarkTheme,
+                            onToggleLanguage = onToggleLanguage,
+                            onToggleDarkTheme = onToggleDarkTheme,
+                            onOpenNotices = { showNoticesSheet = true },
+                            onOpenProfile = {
+                                profileSubSection = ProfileSubSection.MENU
+                                currentTab = MainTab.PROFILE
+                            }
+                        )
+                        AnimatedVisibility(
+                            visible = !isOnline,
+                            enter = expandVertically(),
+                            exit = shrinkVertically()
+                        ) {
+                            LiveOfflineStatusBanner(isHindi = s.isHindi)
                         }
-                    )
+                    }
                 },
                 bottomBar = {
                     if (!useNavRail) {
@@ -452,11 +561,14 @@ private fun MainStudentScaffold(
 
                         MainTab.STUDY -> StudyHubScreen(
                             snapshot = snapshot,
+                            offlineNotes = offlineNotes,
+                            downloadingMaterialIds = downloadingMaterialIds,
                             initialTab = studyInitialTab,
                             isRefreshing = isRefreshing,
                             onRefresh = onRefresh,
                             onOpenPdfInApp = onOpenPdfInApp,
-                            onDownloadNote = onDownloadNote,
+                            onDownloadNote = onDownloadNoteOffline,
+                            onDeleteOfflineNote = onDeleteOfflineNote,
                             onToggleBookmark = onToggleBookmark,
                             onToggleChapterRevised = onToggleChapterRevised,
                             onAddStudyGoal = onAddStudyGoal,
@@ -471,11 +583,13 @@ private fun MainStudentScaffold(
 
                         MainTab.WORK -> HomeworkAndDoubtsScreen(
                             snapshot = snapshot,
+                            activeReminderKeys = activeReminderKeys,
                             initialTab = workInitialTab,
                             uploadProgress = uploadProgress,
                             isRefreshing = isRefreshing,
                             onRefresh = onRefresh,
                             onOpenPdfInApp = onOpenPdfInApp,
+                            onToggleHomeworkReminder = onToggleHomeworkReminder,
                             onSubmitHomework = onSubmitHomework,
                             onAskDoubt = onAskDoubt,
                             onReopenDoubt = onReopenDoubt,
@@ -484,10 +598,12 @@ private fun MainStudentScaffold(
 
                         MainTab.EXAMS -> ExamsAndResultsScreen(
                             snapshot = snapshot,
+                            activeReminderKeys = activeReminderKeys,
                             initialTab = examsInitialTab,
                             isRefreshing = isRefreshing,
                             onRefresh = onRefresh,
                             onOpenExam = onOpenExam,
+                            onToggleExamReminder = onToggleExamReminder,
                             onOpenFeeLedger = {
                                 profileSubSection = ProfileSubSection.FEES
                                 currentTab = MainTab.PROFILE
@@ -496,6 +612,9 @@ private fun MainStudentScaffold(
 
                         MainTab.PROFILE -> ProfileScreen(
                             snapshot = snapshot,
+                            availableInstitutes = availableInstitutes,
+                            isLoadingInstitutes = isLoadingInstitutes,
+                            photoUploading = photoUploading,
                             initialSubSection = profileSubSection,
                             isDarkTheme = isDarkTheme,
                             isRefreshing = isRefreshing,
@@ -503,6 +622,9 @@ private fun MainStudentScaffold(
                             onToggleLanguage = onToggleLanguage,
                             onToggleDarkTheme = onToggleDarkTheme,
                             onOpenSetPassword = onOpenSetPassword,
+                            onRefreshInstitutes = onRefreshInstitutes,
+                            onSwitchInstitute = onSwitchInstitute,
+                            onUpdateStudentPhoto = onUpdateStudentPhoto,
                             onRequestAttendanceCorrection = onRequestAttendanceCorrection,
                             onLogout = onLogout,
                             onShowMessage = onShowMessage
@@ -765,6 +887,42 @@ private fun CompactStudentBottomBar(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LiveOfflineStatusBanner(isHindi: Boolean) {
+    val ext = LocalYouNexColors.current
+    Surface(
+        color = ext.warningSoft,
+        border = BorderStroke(0.5.dp, ext.warning.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("live_offline_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.CloudOff,
+                contentDescription = "Offline Mode",
+                tint = ext.warning,
+                modifier = Modifier.size(14.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = if (isHindi) "ऑफ़लाइन मोड — कैश्ड डेटा" else "Offline mode — cached data",
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.warning,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

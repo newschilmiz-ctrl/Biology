@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Assignment
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
@@ -90,11 +92,13 @@ import kotlin.math.roundToInt
 @Composable
 fun HomeworkAndDoubtsScreen(
     snapshot: StudentPortalSnapshot,
+    activeReminderKeys: Set<String>,
     initialTab: Int = 0,
     uploadProgress: Float?,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     onOpenPdfInApp: (PdfViewerTarget) -> Unit,
+    onToggleHomeworkReminder: (HomeworkItem) -> Unit,
     onSubmitHomework: (String, String, Uri?, (Boolean) -> Unit) -> Unit,
     onAskDoubt: (String, String, String, Uri?, (Boolean) -> Unit) -> Unit,
     onReopenDoubt: (String) -> Unit,
@@ -160,9 +164,12 @@ fun HomeworkAndDoubtsScreen(
                     } else {
                         items(snapshot.homework, key = { it.id }) { hw ->
                             val submission = snapshot.homeworkSubmissions[hw.id]
+                            val hasReminder = "hw_${hw.id}" in activeReminderKeys
                             HomeworkCard(
                                 homework = hw,
                                 submission = submission,
+                                hasReminder = hasReminder,
+                                onToggleReminder = { onToggleHomeworkReminder(hw) },
                                 onViewWorksheet = {
                                     if (CryptoUtils.safeHttpUrl(hw.fileUrl) != null) {
                                         onOpenPdfInApp(
@@ -253,6 +260,8 @@ private fun WorkTabPill(
 private fun HomeworkCard(
     homework: HomeworkItem,
     submission: HomeworkSubmission?,
+    hasReminder: Boolean,
+    onToggleReminder: () -> Unit,
     onViewWorksheet: () -> Unit,
     onUploadClick: () -> Unit
 ) {
@@ -341,7 +350,8 @@ private fun HomeworkCard(
         Spacer(Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             if (homework.fileUrl.startsWith("http")) {
                 OutlinedButton(
@@ -368,6 +378,30 @@ private fun HomeworkCard(
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1
                 )
+            }
+            if (!isSubmitted) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (hasReminder) ext.warningSoft else ext.primarySoft,
+                    border = BorderStroke(
+                        1.dp,
+                        if (hasReminder) ext.warning.copy(alpha = 0.45f) else ext.cardBorder
+                    ),
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onToggleReminder)
+                        .testTag("remind_hw_${homework.id}")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (hasReminder) Icons.Rounded.NotificationsActive else Icons.Outlined.NotificationsNone,
+                            contentDescription = if (hasReminder) "Cancel Homework Reminder" else "Set Homework Reminder",
+                            tint = if (hasReminder) ext.warning else MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
         }
     }

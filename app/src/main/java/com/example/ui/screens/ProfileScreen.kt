@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,6 +35,8 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.EditCalendar
@@ -38,12 +44,15 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -80,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
+import com.example.data.model.InstituteMatch
 import com.example.data.model.StudentPortalSnapshot
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.StatusPill
@@ -102,6 +112,9 @@ enum class ProfileSubSection { MENU, ATTENDANCE, FEES, TIMETABLE }
 @Composable
 fun ProfileScreen(
     snapshot: StudentPortalSnapshot,
+    availableInstitutes: List<InstituteMatch>,
+    isLoadingInstitutes: Boolean,
+    photoUploading: Boolean,
     initialSubSection: ProfileSubSection = ProfileSubSection.MENU,
     isDarkTheme: Boolean,
     isRefreshing: Boolean,
@@ -109,6 +122,9 @@ fun ProfileScreen(
     onToggleLanguage: () -> Unit,
     onToggleDarkTheme: () -> Unit,
     onOpenSetPassword: () -> Unit,
+    onRefreshInstitutes: () -> Unit,
+    onSwitchInstitute: (InstituteMatch, (Boolean) -> Unit) -> Unit,
+    onUpdateStudentPhoto: (Uri) -> Unit,
     onRequestAttendanceCorrection: (String, String, String, (Boolean) -> Unit) -> Unit,
     onLogout: () -> Unit,
     onShowMessage: (String) -> Unit
@@ -121,6 +137,15 @@ fun ProfileScreen(
     LaunchedEffect(initialSubSection) { subSection = initialSubSection }
 
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showInstituteSwitcher by remember { mutableStateOf(false) }
+
+    val avatarPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onUpdateStudentPhoto(uri)
+        }
+    }
 
     if (subSection != ProfileSubSection.MENU) {
         BackHandler { subSection = ProfileSubSection.MENU }
@@ -139,7 +164,15 @@ fun ProfileScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     item {
-                        DigitalQrIdCard(snapshot = snapshot)
+                        DigitalQrIdCard(
+                            snapshot = snapshot,
+                            photoUploading = photoUploading,
+                            onEditPhotoClick = {
+                                avatarPhotoPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
+                        )
                     }
 
                     item {
@@ -246,6 +279,23 @@ fun ProfileScreen(
                                 onClick = onOpenSetPassword,
                                 testTag = "profile_change_password"
                             )
+                            MenuDivider()
+                            ProfileMenuRow(
+                                icon = Icons.Rounded.SwapHoriz,
+                                iconTint = ext.secondaryAccent,
+                                iconBg = ext.secondarySoft,
+                                title = if (s.isHindi) "कोचिंग बदलें" else "Switch Coaching",
+                                subtitle = if (availableInstitutes.size > 1) {
+                                    if (s.isHindi) "${availableInstitutes.size} कोचिंग खाते जुड़े हैं" else "${availableInstitutes.size} institutes linked to your email"
+                                } else {
+                                    snapshot.tenantMeta.name.ifBlank { if (s.isHindi) "जुड़े हुए खाते देखें" else "Check linked coachings" }
+                                },
+                                onClick = {
+                                    onRefreshInstitutes()
+                                    showInstituteSwitcher = true
+                                },
+                                testTag = "profile_switch_coaching"
+                            )
                         }
                     }
 
@@ -326,12 +376,126 @@ fun ProfileScreen(
             }
         )
     }
+
+    if (showInstituteSwitcher) {
+        ModalBottomSheet(
+            onDismissRequest = { showInstituteSwitcher = false },
+            containerColor = ext.cardSurface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 26.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (s.isHindi) "कोचिंग स्विच करें" else "Switch Coaching Institute",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = ext.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (s.isHindi) "लॉगआउट किए बिना 1 टैप में दूसरी कोचिंग खोलें" else "Switch seamlessly without logging out",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.textMuted
+                        )
+                    }
+                    if (isLoadingInstitutes) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    }
+                }
+
+                if (availableInstitutes.isEmpty() && !isLoadingInstitutes) {
+                    EmptyStateCard(
+                        icon = Icons.Rounded.School,
+                        title = snapshot.tenantMeta.name.ifBlank { "Coaching" },
+                        subtitle = if (s.isHindi) "इस ईमेल पर केवल यही सक्रिय कोचिंग जुड़ी है।" else "Only this coaching institute is currently linked to your email."
+                    )
+                } else {
+                    availableInstitutes.forEach { inst ->
+                        val isCurrent = inst.tenantId == snapshot.tenantMeta.id &&
+                            (inst.accountId == snapshot.student.id || snapshot.student.id.isBlank())
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isCurrent) ext.primarySoft else MaterialTheme.colorScheme.background,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else ext.cardBorder
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(enabled = !isLoadingInstitutes) {
+                                    onSwitchInstitute(inst) { ok ->
+                                        if (ok) showInstituteSwitcher = false
+                                    }
+                                }
+                                .testTag("switch_inst_${inst.tenantId}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(11.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (inst.logoUrl.startsWith("http")) {
+                                    AsyncImage(
+                                        model = inst.logoUrl,
+                                        contentDescription = inst.coachingName,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(38.dp).clip(RoundedCornerShape(9.dp))
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(ext.primarySoft),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.School, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                                    }
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = inst.coachingName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = ext.textPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val sub = listOf(inst.batch, inst.city).filter { it.isNotBlank() }.joinToString(" • ")
+                                    if (sub.isNotBlank()) {
+                                        Text(sub, style = MaterialTheme.typography.labelSmall, color = ext.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                                if (isCurrent) {
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = "Active", tint = ext.success, modifier = Modifier.size(20.dp))
+                                } else {
+                                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Switch", tint = ext.textMuted)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
 fun DigitalQrIdCard(
     snapshot: StudentPortalSnapshot,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    photoUploading: Boolean = false,
+    onEditPhotoClick: (() -> Unit)? = null
 ) {
     val ext = LocalYouNexColors.current
     val s = LocalStrings.current
@@ -401,24 +565,70 @@ fun DigitalQrIdCard(
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (me.photoUrl.startsWith("http")) {
-                            AsyncImage(
-                                model = me.photoUrl,
-                                contentDescription = me.name,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(ext.primarySoft),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Rounded.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .then(
+                                    if (onEditPhotoClick != null) {
+                                        Modifier
+                                            .clip(CircleShape)
+                                            .clickable(enabled = !photoUploading, onClick = onEditPhotoClick)
+                                            .testTag("profile_upload_photo_btn")
+                                    } else Modifier
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (me.photoUrl.startsWith("http")) {
+                                AsyncImage(
+                                    model = me.photoUrl,
+                                    contentDescription = me.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(ext.primarySoft),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                                }
+                            }
+
+                            if (photoUploading) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = 0.5f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = Color.White
+                                    )
+                                }
+                            } else if (onEditPhotoClick != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.CameraAlt,
+                                        contentDescription = "Update Profile Photo",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(10.dp)
+                                    )
+                                }
                             }
                         }
                         Spacer(Modifier.width(8.dp))

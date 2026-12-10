@@ -92,13 +92,14 @@ import java.util.concurrent.TimeUnit
 data class PdfViewerTarget(
     val title: String,
     val subtitle: String = "",
-    val url: String
+    val url: String = "",
+    val localPath: String = ""
 )
 
 private sealed interface PdfLoadState {
     data class Loading(val progress: Float = 0f) : PdfLoadState
     data class ReadyPdf(val file: File, val pageCount: Int) : PdfLoadState
-    data class ReadyImage(val url: String) : PdfLoadState
+    data class ReadyImage(val model: Any) : PdfLoadState
     data class ReadyWebFallback(val viewerUrl: String) : PdfLoadState
     data class Error(val message: String) : PdfLoadState
 }
@@ -115,7 +116,7 @@ fun InAppPdfViewerScreen(
 
     BackHandler { onClose() }
 
-    var loadState by remember(target.url) { mutableStateOf<PdfLoadState>(PdfLoadState.Loading(0.1f)) }
+    var loadState by remember(target.url, target.localPath) { mutableStateOf<PdfLoadState>(PdfLoadState.Loading(0.1f)) }
     var reloadKey by remember { mutableIntStateOf(0) }
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
@@ -126,10 +127,38 @@ fun InAppPdfViewerScreen(
         derivedStateOf { listState.firstVisibleItemIndex + 1 }
     }
 
-    LaunchedEffect(target.url, reloadKey) {
+    LaunchedEffect(target.url, target.localPath, reloadKey) {
+        // 1. Direct 100% offline local file path if present
+        if (target.localPath.isNotBlank()) {
+            val localFile = File(target.localPath)
+            if (localFile.exists() && localFile.length() > 0L) {
+                val extLower = localFile.extension.lowercase()
+                if (extLower in listOf("jpg", "jpeg", "png", "webp")) {
+                    loadState = PdfLoadState.ReadyImage(localFile)
+                    return@LaunchedEffect
+                }
+                val localRes = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val pfd = ParcelFileDescriptor.open(localFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                        val count = PdfRenderer(pfd).use { it.pageCount }
+                        pfd.close()
+                        if (count <= 0) error("Offline PDF has no readable pages")
+                        PdfLoadState.ReadyPdf(localFile, count)
+                    }
+                }
+                if (localRes.isSuccess) {
+                    loadState = localRes.getOrThrow()
+                    return@LaunchedEffect
+                }
+            }
+        }
+
         val safeUrl = CryptoUtils.safeHttpUrl(target.url)
         if (safeUrl == null) {
-            loadState = PdfLoadState.Error("Invalid or unsupported document URL.")
+            loadState = PdfLoadState.Error(
+                if (s.isHindi) "ऑफ़लाइन फ़ाइल उपलब्ध नहीं है और मान्य लिंक नहीं मिला।"
+                else "Offline file unavailable and no valid document URL."
+            )
             return@LaunchedEffect
         }
 
@@ -315,11 +344,27 @@ fun InAppPdfViewerScreen(
                         Icon(Icons.Rounded.ZoomIn, contentDescription = "Zoom In", tint = ext.textPrimary, modifier = Modifier.size(20.dp))
                     }
                 }
-                IconButton(
-                    onClick = onDownloadClick,
-                    modifier = Modifier.size(42.dp).testTag("pdf_viewer_download")
-                ) {
-                    Icon(Icons.Rounded.Download, contentDescription = "Download PDF", tint = MaterialTheme.colorScheme.primary)
+                if (target.localPath.isNotBlank() && File(target.localPath).exists()) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = ext.successSoft,
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        Text(
+                            text = if (s.isHindi) "ऑफ़लाइन" else "Offline",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.success,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                } else if (target.url.startsWith("http")) {
+                    IconButton(
+                        onClick = onDownloadClick,
+                        modifier = Modifier.size(42.dp).testTag("pdf_viewer_download")
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = "Download PDF", tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         }
@@ -401,7 +446,7 @@ fun InAppPdfViewerScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         AsyncImage(
-                            model = st.url,
+                            model = st.model,
                             contentDescription = target.title,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier

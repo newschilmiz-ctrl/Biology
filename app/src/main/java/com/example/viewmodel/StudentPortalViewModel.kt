@@ -5,14 +5,22 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.data.model.HomeworkItem
 import com.example.data.model.InstituteMatch
+import com.example.data.model.McqTest
 import com.example.data.model.SessionData
 import com.example.data.model.StudentPortalSnapshot
+import com.example.data.model.StudyMaterial
 import com.example.data.repository.AuthLoginResult
+import com.example.data.repository.DirectoryLookupResult
 import com.example.data.repository.StudentAuthRepository
 import com.example.data.repository.StudentDataRepository
 import com.example.data.session.SessionStore
 import com.example.data.network.CloudinaryUploader
+import com.example.util.NetworkMonitor
+import com.example.util.OfflineNoteRecord
+import com.example.util.OfflineNotesManager
+import com.example.util.ReminderScheduler
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,13 +62,19 @@ class StudentPortalViewModel(
     private val sessionStore: SessionStore,
     private val authRepository: StudentAuthRepository,
     private val dataRepository: StudentDataRepository,
-    private val uploader: CloudinaryUploader
+    private val uploader: CloudinaryUploader,
+    private val networkMonitor: NetworkMonitor,
+    private val offlineNotesManager: OfflineNotesManager,
+    private val reminderScheduler: ReminderScheduler
 ) : ViewModel() {
 
     val session: StateFlow<SessionData> = sessionStore.sessionFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, SessionData())
 
     val portalState: StateFlow<StudentPortalSnapshot> = dataRepository.portalState
+    val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
+    val offlineNotes: StateFlow<List<OfflineNoteRecord>> = offlineNotesManager.records
+    val activeReminderKeys: StateFlow<Set<String>> = reminderScheduler.activeKeys
 
     private val _authGate = MutableStateFlow(AuthGateState.CHECKING)
     val authGate: StateFlow<AuthGateState> = _authGate.asStateFlow()
@@ -76,6 +90,18 @@ class StudentPortalViewModel(
 
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    private val _downloadingMaterialIds = MutableStateFlow<Set<String>>(emptySet())
+    val downloadingMaterialIds: StateFlow<Set<String>> = _downloadingMaterialIds.asStateFlow()
+
+    private val _availableInstitutes = MutableStateFlow<List<InstituteMatch>>(emptyList())
+    val availableInstitutes: StateFlow<List<InstituteMatch>> = _availableInstitutes.asStateFlow()
+
+    private val _isLoadingInstitutes = MutableStateFlow(false)
+    val isLoadingInstitutes: StateFlow<Boolean> = _isLoadingInstitutes.asStateFlow()
+
+    private val _photoUploading = MutableStateFlow(false)
+    val photoUploading: StateFlow<Boolean> = _photoUploading.asStateFlow()
 
     private var otpTimerJob: Job? = null
 
@@ -100,6 +126,7 @@ class StudentPortalViewModel(
             // Optimistic instant Home launch (no waiting on slow networks)
             dataRepository.startSync(saved.tenantId, saved.studentId)
             _authGate.value = AuthGateState.AUTHENTICATED
+            loadAvailableInstitutes(saved.email)
 
             // Background revocation check
             launch {
@@ -284,6 +311,7 @@ class StudentPortalViewModel(
                         )
                     }
                     _authGate.value = AuthGateState.AUTHENTICATED
+                    loadAvailableInstitutes(res.email)
                 }
                 is AuthLoginResult.MultipleInstitutesFound -> {
                     _authUi.update {
@@ -387,6 +415,7 @@ class StudentPortalViewModel(
                         )
                     }
                     _authGate.value = AuthGateState.AUTHENTICATED
+                    loadAvailableInstitutes(res.email)
                 }
                 is AuthLoginResult.Error -> {
                     _authUi.update { it.copy(isLoading = false, errorMessage = res.message) }
@@ -468,9 +497,136 @@ class StudentPortalViewModel(
             otpTimerJob?.cancel()
             dataRepository.stopSync()
             sessionStore.clearLoginSession()
+            _availableInstitutes.value = emptyList()
             val lastEmail = sessionStore.getLastEmail()
             _authUi.value = AuthUiState(email = lastEmail)
             _authGate.value = AuthGateState.UNAUTHENTICATED
+        }
+    }
+
+    // ==================== OFFLINE NOTES, REMINDERS, SWITCHER & PHOTO ====================
+
+    fun downloadMaterialOffline(material: StudyMaterial) {
+        if (material.id in _downloadingMaterialIds.value) return
+        viewModelScope.launch {
+            _downloadingMaterialIds.update { it + material.id }
+            val res = offlineNotesManager.downloadForOffline(material)
+            _downloadingMaterialIds.update { it - material.id }
+            val isHi = session.value.lang == "hi"
+            res.fold(
+                onSuccess = { rec ->
+                    val size = OfflineNotesManager.formatFileSize(rec.sizeBytes)
+                    showMessage(
+                        if (isHi) "ऑफ़लाइन पढ़ने के लिए सेव हो गया ($size) — 'ऑफ़लाइन' टैब में देखें।"
+                        else "Saved for offline reading ($size) — view in Offline tab."
+                    )
+                },
+                onFailure = { err ->
+                    showMessage(
+                        err.message ?: if (isHi) "ऑफ़लाइन डाउनलोड विफल हुआ।" else "Offline download failed."
+                    )
+                }
+            )
+        }
+    }
+
+    fun deleteOfflineNote(materialId: String) {
+        offlineNotesManager.deleteOfflineNote(materialId)
+        val isHi = session.value.lang == "hi"
+        showMessage(if (isHi) "ऑफ़लाइन फ़ाइल हटा दी गई।" else "Offline file removed.")
+    }
+
+    fun getOfflinePathFor(materialId: String): String? =
+        offlineNotesManager.getLocalRecord(materialId)?.localPath
+
+    fun toggleExamReminder(test: McqTest) {
+        val isHi = session.value.lang == "hi"
+        reminderScheduler.toggleExamReminder(test, isHi).fold(
+            onSuccess = { (_, msg) -> showMessage(msg) },
+            onFailure = { err -> showMessage(err.message ?: "Could not set reminder.") }
+        )
+    }
+
+    fun toggleHomeworkReminder(hw: HomeworkItem) {
+        val isHi = session.value.lang == "hi"
+        reminderScheduler.toggleHomeworkReminder(hw, isHi).fold(
+            onSuccess = { (_, msg) -> showMessage(msg) },
+            onFailure = { err -> showMessage(err.message ?: "Could not set reminder.") }
+        )
+    }
+
+    fun loadAvailableInstitutes(explicitEmail: String? = null) {
+        val email = (explicitEmail ?: session.value.email).trim()
+        if (email.isBlank()) return
+        viewModelScope.launch {
+            _isLoadingInstitutes.value = true
+            when (val res = authRepository.lookupEmailDirectory(email)) {
+                is DirectoryLookupResult.SingleMatch -> _availableInstitutes.value = listOf(res.match)
+                is DirectoryLookupResult.MultipleInstitutesFound -> _availableInstitutes.value = res.matches
+                is DirectoryLookupResult.Error -> Unit
+            }
+            _isLoadingInstitutes.value = false
+        }
+    }
+
+    fun switchInstitute(match: InstituteMatch, onDone: (Boolean) -> Unit = {}) {
+        val cur = session.value
+        if (match.tenantId == cur.tenantId && match.accountId == cur.studentId) {
+            onDone(true)
+            return
+        }
+        viewModelScope.launch {
+            _isLoadingInstitutes.value = true
+            val validation = authRepository.validateSavedSession(
+                tenantId = match.tenantId,
+                studentId = match.accountId,
+                email = cur.email
+            )
+            _isLoadingInstitutes.value = false
+            val isHi = session.value.lang == "hi"
+            validation.fold(
+                onSuccess = { (meta, student) ->
+                    sessionStore.saveLoginSession(
+                        tenantId = match.tenantId,
+                        studentId = student.id,
+                        email = cur.email
+                    )
+                    dataRepository.startSync(match.tenantId, student.id)
+                    showMessage(
+                        if (isHi) "${meta.name} पर स्विच कर दिया गया।"
+                        else "Switched to ${meta.name}"
+                    )
+                    onDone(true)
+                },
+                onFailure = { err ->
+                    showMessage(err.message ?: "Unable to switch coaching.")
+                    onDone(false)
+                }
+            )
+        }
+    }
+
+    fun updateStudentPhoto(uri: Uri) {
+        if (_photoUploading.value) return
+        viewModelScope.launch {
+            val isHi = session.value.lang == "hi"
+            _photoUploading.value = true
+            val uploadRes = uploader.uploadUri(uri)
+            val url = uploadRes.getOrElse { err ->
+                _photoUploading.value = false
+                showMessage(err.message ?: if (isHi) "फ़ोटो अपलोड विफल हुआ।" else "Photo upload failed.")
+                return@launch
+            }
+            val saveRes = dataRepository.updateStudentPhotoUrl(url)
+            _photoUploading.value = false
+            saveRes.fold(
+                onSuccess = {
+                    showMessage(if (isHi) "प्रोफ़ाइल फ़ोटो अपडेट हो गई!" else "Profile photo updated!")
+                },
+                onFailure = { err ->
+                    showMessage(err.message ?: if (isHi) "फ़ोटो सेव नहीं हो पाई।" else "Could not save profile photo.")
+                }
+            )
         }
     }
 
@@ -645,7 +801,10 @@ class StudentPortalViewModel(
                         sessionStore = container.sessionStore,
                         authRepository = container.authRepository,
                         dataRepository = container.dataRepository,
-                        uploader = container.cloudinaryUploader
+                        uploader = container.cloudinaryUploader,
+                        networkMonitor = container.networkMonitor,
+                        offlineNotesManager = container.offlineNotesManager,
+                        reminderScheduler = container.reminderScheduler
                     ) as T
                 }
             }

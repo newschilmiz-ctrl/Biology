@@ -8,6 +8,9 @@ import com.example.data.network.OtpApiService
 import com.example.data.repository.StudentAuthRepository
 import com.example.data.repository.StudentDataRepository
 import com.example.data.session.SessionStore
+import com.example.util.NetworkMonitor
+import com.example.util.OfflineNotesManager
+import com.example.util.ReminderScheduler
 import com.google.firebase.FirebaseApp
 import com.google.firebase.database.FirebaseDatabase
 
@@ -18,6 +21,9 @@ class AppContainer(application: Application) {
     val cloudinaryUploader: CloudinaryUploader = CloudinaryUploader(application)
     val authRepository: StudentAuthRepository = StudentAuthRepository(database, sessionStore, otpApiService)
     val dataRepository: StudentDataRepository = StudentDataRepository(database)
+    val networkMonitor: NetworkMonitor = NetworkMonitor(application)
+    val offlineNotesManager: OfflineNotesManager = OfflineNotesManager(application)
+    val reminderScheduler: ReminderScheduler = ReminderScheduler(application)
 }
 
 class YouNexApp : Application() {
